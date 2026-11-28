@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+
+import { AddressSearch, useCityLocation, type Place } from "./CityShell";
 
 type Props = {
   serviceId: string;
@@ -13,6 +15,28 @@ export default function ServiceRequestForm({
   action,
   children,
 }: Props) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const { place } = useCityLocation();
+  const [radius, setRadius] = useState(1000);
+  function fill(name: string, value: number) {
+    const field = formRef.current?.elements.namedItem(name);
+    if (field instanceof HTMLInputElement) field.value = String(value);
+  }
+  function destination(item: Place) {
+    fill("destination_latitude", item.latitude);
+    fill("destination_longitude", item.longitude);
+  }
+  useEffect(() => {
+    if (!place) return;
+    fill("latitude", place.latitude); fill("longitude", place.longitude);
+    fill("start_latitude", place.latitude); fill("start_longitude", place.longitude);
+    if (serviceId === "parking-analytics") {
+      const dy = radius / 111320;
+      const dx = radius / (111320 * Math.max(.01, Math.cos(place.latitude * Math.PI / 180)));
+      fill("south", Math.max(-90, place.latitude - dy)); fill("north", Math.min(90, place.latitude + dy));
+      fill("west", Math.max(-180, place.longitude - dx)); fill("east", Math.min(180, place.longitude + dx));
+    }
+  }, [place, radius, serviceId]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState("");
@@ -72,7 +96,14 @@ export default function ServiceRequestForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-xl bg-white p-6">
+    <>
+    {serviceId === "live-traffic" && <div className="city-destination"><AddressSearch id="destination-address" label="Destination address" onSelect={destination} /><p>Choose a destination to fill the fields below.</p></div>}
+    <form ref={formRef} onSubmit={submit} className="mt-6 grid gap-4 rounded-xl bg-white p-6">
+      {serviceId === "parking-analytics" && <label className="grid gap-1">Search radius (metres)
+        <input type="number" min="50" max="50000" step="50" value={radius}
+          onChange={e => setRadius(Math.min(50000, Math.max(50, Number(e.target.value) || 50)))} className="rounded-md border border-slate-300 p-2" />
+        <span className="city-muted">The selected address and radius set the search bounds below.</span>
+      </label>}
       {children}
 
       <button
@@ -86,6 +117,7 @@ export default function ServiceRequestForm({
       {message && (
         <p role="alert" className="text-sm text-red-700">
           {message}
+          {message.includes("Sign in") && <> <a href="/api/auth/login" className="underline">Sign in with Authentik</a></>}
         </p>
       )}
 
@@ -98,5 +130,6 @@ export default function ServiceRequestForm({
         </section>
       )}
     </form>
+    </>
   );
 }

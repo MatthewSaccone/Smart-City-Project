@@ -8,8 +8,8 @@ export const redirectUri = `${frontendUrl}/api/auth/callback`;
 export const cookieOptions = { httpOnly: true, sameSite: "lax" as const, secure: frontendUrl.startsWith("https:"), path: "/" };
 
 export async function exchange(data: Record<string, string>) {
-  const response = await fetch(`${issuerBase}/application/o/token/`, {
-    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  const response = await fetch(`${process.env.AUTHENTIK_INTERNAL_URL || issuerBase}/application/o/token/`, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Host": new URL(issuerBase).host },
     body: new URLSearchParams({ ...data, client_id: clientId }), cache: "no-store", redirect: "error",
     signal: AbortSignal.timeout(10000),
   });

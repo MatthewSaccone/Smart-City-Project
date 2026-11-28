@@ -2,7 +2,7 @@ import { accessToken, frontendUrl } from "@/lib/auth";
 
 const routes = {
   "parking-analytics": {
-    url: "http://localhost:8084/v1/parking/facilities",
+    url: (process.env.PARKING_API_URL || "http://localhost:8084") + "/v1/parking/facilities",
     query: {
       south: "min_lat",
       west: "min_lon",
@@ -11,7 +11,7 @@ const routes = {
     },
   },
   "live-traffic": {
-    url: "http://localhost:8081/v1/traffic/congestion/route",
+    url: (process.env.LIVE_TRAFFIC_API_URL || "http://localhost:8081") + "/v1/traffic/congestion/route",
     query: {
       start_latitude: "start_latitude",
       start_longitude: "start_longitude",
@@ -20,7 +20,7 @@ const routes = {
     },
   },
   "construction-incidents": {
-    url: "http://localhost:8083/v1/incidents",
+    url: (process.env.INCIDENTS_API_URL || "http://localhost:8083") + "/v1/incidents",
     query: {
       latitude: "latitude",
       longitude: "longitude",
@@ -28,7 +28,7 @@ const routes = {
     },
   },
   "weather-analytics": {
-    url: "http://localhost:8085/v1/weather/current",
+    url: (process.env.WEATHER_API_URL || "http://localhost:8085") + "/v1/weather/current",
     query: {
       latitude: "latitude",
       longitude: "longitude",
@@ -73,7 +73,14 @@ export async function POST(request: Request) {
   };
 
   try {
-    if (id === "traffic-predictor") {
+    if (id === "transit-analytics") {
+      const stop = form.get("stop_id");
+      if (typeof stop !== "string" || !stop.trim() || stop.trim().length > 128) {
+        throw new Error("Enter a valid stop ID.");
+      }
+      const base = process.env.TRANSIT_API_URL || "http://transit-analytics:8080";
+      url = new URL(`${base}/v1/transit/stops/${encodeURIComponent(stop.trim())}/arrivals`);
+    } else if (id === "traffic-predictor") {
       const time = form.get("forecast_time_utc");
       const forecast = typeof time === "string" ? Date.parse(time) : NaN;
       const now = Date.now();
@@ -86,7 +93,7 @@ export async function POST(request: Request) {
         throw new Error("Choose a future forecast time within the next seven days.");
       }
 
-      url = new URL("http://localhost:8082/v1/traffic/predictions");
+      url = new URL((process.env.TRAFFIC_PREDICTOR_API_URL || "http://localhost:8082") + "/v1/traffic/predictions");
       options = {
         ...options,
         method: "POST",
