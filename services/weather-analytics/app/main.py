@@ -44,7 +44,12 @@ async def lifespan(app: FastAPI):
     app.state.token_verifier = TokenVerifier(JWTSettings.from_env())
     settings = settings_from_env()
     provider = build_provider(os.getenv("WEATHER_PROVIDER", "open_meteo"), timeout=settings.timeout)
-    store = Store(os.getenv("WEATHER_DATABASE_PATH", "data/weather.sqlite"))
+    database_url = os.getenv("WEATHER_DATABASE_URL")
+    if database_url:
+        from app.postgres_store import PostgresStore
+        store = PostgresStore(database_url)
+    else:
+        store = Store(os.getenv("WEATHER_DATABASE_PATH", "data/weather.sqlite"))
     app.state.weather = WeatherService(provider, store, settings=settings)
 
     registry_client = None

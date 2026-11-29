@@ -150,6 +150,15 @@ class WeatherService:
         if (hit := usable()) is not None:
             return hit
         async with self.locks[key]:
+            if getattr(self.store, "url", None):
+                bundles = await asyncio.to_thread(self.store.load_bundles)
+                for saved_kind, saved_cell, bundle in bundles:
+                    if (saved_kind, saved_cell) != key:
+                        continue
+                    saved = self._entry(bundle, refreshed=False)
+                    previous = self.entries.get(key)
+                    if previous is None or saved.retrieved_at > previous.retrieved_at:
+                        self.entries[key] = saved
             if (hit := usable()) is not None:
                 return hit
             try:
