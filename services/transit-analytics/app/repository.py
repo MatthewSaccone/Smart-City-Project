@@ -1,6 +1,7 @@
 """Bounded background refresh and independently persisted schedule/live snapshots."""
 
 from dataclasses import dataclass
+from collections import Counter
 from datetime import datetime
 import hashlib
 import json
@@ -41,11 +42,17 @@ class Repository:
             raise ValueError("Invalid transit live retention")
         self.namespace = hashlib.sha256(repr((str(self.schedule_path.resolve()), str(self.live_path.resolve()))).encode()).hexdigest()
         self.database = Database(os.getenv("TRANSIT_DATABASE_PATH", "data/transit.sqlite"))
-        self.lock, self.stop_event, self.thread = Lock(), Event(), None
+        self.lock, self.install_lock, self.stop_event, self.thread = Lock(), Lock(), Event(), None
+        self.pending = {}
         self.schedule = self.live = None
         self.live_available = False
         self.schedule_available = False
-        for kind, payload, received_at in self.database.read(self.namespace):
+        try:
+            retained = self.database.read(self.namespace)
+        except Exception as exc:
+            LOG.warning("Transit cache read unavailable: %s", type(exc).__name__)
+            retained = []
+        for kind, payload, received_at in retained:
             try:
                 self.install(kind, json.loads(payload), datetime.fromisoformat(received_at), persist=False)
             except Exception as exc:
@@ -56,6 +63,13 @@ class Repository:
             return self.schedule, self.live, self.live_available
 
     def install(self, kind, payload, received_at, *, persist=True):
+        # Serialize writers while API reads keep using the installed snapshots.
+        with self.install_lock:
+            self._install(kind, payload, received_at, persist=persist)
+
+    def _install(self, kind, payload, received_at, *, persist=True):
+        if kind not in {"schedule", "live"}:
+            raise ValueError("Unknown transit dataset kind")
         data = (ScheduleDataset if kind == "schedule" else LiveDataset).model_validate(payload)
         now = self.clock()
         if received_at.tzinfo is None or received_at > now or data.source_updated_at and data.source_updated_at > now:
@@ -67,6 +81,7 @@ class Repository:
             stops = {item.stop_id for item in schedule.data.stops}
             routes = {item.route_id for item in schedule.data.routes}
             trips = {item.trip_id: item for item in schedule.data.trips}
+            visits = {key: Counter(stop.stop_id for stop in trip.stop_times) for key, trip in trips.items()}
             for feed in (data.trips, data.disruptions, data.occupancy):
                 if feed is not None and feed.updated_at and feed.updated_at > now:
                     raise ValueError("Future feed update")
@@ -75,8 +90,10 @@ class Repository:
                 for item in data.trips.items:
                     trip = trips.get(item.trip_id)
                     key = (item.trip_id, item.stop_id, item.service_date)
-                    if trip is None or item.stop_id not in {stop.stop_id for stop in trip.stop_times} or key in seen:
-                        raise ValueError("Invalid or duplicated trip update")
+                    if trip is None or visits[item.trip_id][item.stop_id] != 1 or key in seen:
+                        # This normalized update format has no stop sequence to
+                        # disambiguate repeated visits on a looping trip.
+                        raise ValueError("Invalid, ambiguous or duplicated trip update")
                     seen.add(key)
                     if item.updated_at and item.updated_at > now:
                         raise ValueError("Future trip update")
@@ -97,14 +114,19 @@ class Repository:
         bound_revision = self.schedule.revision if kind == "live" and self.schedule else None
         with self.lock:
             old = getattr(self, kind)
-            if old is not None and old.revision == digest:
-                if old.schedule_revision != bound_revision:
-                    setattr(self, kind, Snapshot(old.data, old.received_at, digest, bound_revision))
-                return
-        if persist:
-            self.database.save(self.namespace, kind, data, received_at)
-        with self.lock:
-            setattr(self, kind, Snapshot(data, received_at, digest, bound_revision))
+            changed = old is None or old.revision != digest
+            snapshot = (Snapshot(data, received_at, digest, bound_revision) if changed else
+                        Snapshot(old.data, old.received_at, digest, bound_revision))
+            setattr(self, kind, snapshot)
+            if persist and (changed or kind in self.pending):
+                self.pending[kind] = snapshot
+        if persist and kind in self.pending:
+            try:
+                self.database.save(self.namespace, kind, snapshot.data, snapshot.received_at)
+            except Exception as exc:
+                LOG.warning("Transit %s cache write unavailable: %s", kind, type(exc).__name__)
+            else:
+                self.pending.pop(kind, None)
 
     def refresh(self):
         for kind, path in (("schedule", self.schedule_path), ("live", self.live_path)):

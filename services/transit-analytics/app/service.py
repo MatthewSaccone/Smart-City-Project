@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.models import (ArrivalDeparture, ArrivalsResponse, DelayItem, Disruption, LiveResponse, Occupancy,
     Pagination, Provenance, Route, ScheduleResponse, Stop, TimeEstimate)
+from app.discovery import StopMatch, folded
 
 
 def distance_m(lat, lon, stop):
@@ -49,31 +50,72 @@ class TransitService:
                 for trip in data.trips:
                     for position, stop_time in enumerate(trip.stop_times):
                         by_stop[stop_time.stop_id].append((trip, stop_time, position))
-                self.index = (routes, stops, calendars, trips, by_stop)
+                route_ids_by_stop = {key: {trip.route_id for trip, _, _ in items} for key, items in by_stop.items()}
+                self.index = (routes, stops, calendars, trips, by_stop, route_ids_by_stop)
                 self.revision = schedule.revision
             index = self.index
         if live and (live.data.schedule_version != schedule.data.version or live.schedule_revision != schedule.revision or
-                     now - live.received_at > timedelta(seconds=self.repository.retention)):
+                     not 0 <= (now-live.received_at).total_seconds() <= self.repository.retention):
             live = None
             available = False
         return now, schedule, live, available, index
 
-    def search(self, category, query):
-        now, schedule, _, _, (routes, stops, _, _, by_stop) = self.context()
+    @staticmethod
+    def directory_response(values, pagination, now, schedule, model):
+        return ScheduleResponse[model](items=values, pagination=pagination, as_of=now, source=label(schedule.data),
+            source_updated_at=schedule.data.source_updated_at, schedule_valid_through=schedule.data.valid_through)
+
+    @staticmethod
+    def stop_match(stop, ids, routes, *, distance=None, serving_ids=None):
+        return StopMatch(**stop.model_dump(), distance_m=distance, modes=sorted({routes[key].mode for key in ids}),
+            route_ids=sorted(ids), serving_routes=[routes[key] for key in sorted(ids if serving_ids is None else serving_ids)])
+
+    def directory(self, category, query):
+        now, schedule, _, _, (routes, stops, _, _, _, route_ids_by_stop) = self.context()
+        term = folded(query.query)
+        if category == "stops":
+            values = []
+            for stop in stops.values():
+                ids = {key for key in route_ids_by_stop[stop.stop_id] if query.mode is None or routes[key].mode == query.mode}
+                if (ids or query.mode is None) and any(term in folded(value) for value in (stop.name, stop.stop_id)):
+                    values.append(self.stop_match(stop, ids, routes, serving_ids=route_ids_by_stop[stop.stop_id]))
+            model, tie = StopMatch, lambda item: item.stop_id
+        else:
+            values = [route for route in routes.values() if (query.mode is None or route.mode == query.mode)
+                and any(term in folded(value) for value in (route.short_name, route.long_name or "", route.route_id))]
+            model, tie = Route, lambda item: item.route_id
+        values, pagination = page(values, query, key=lambda item: folded(getattr(item, query.sort_by)), tie=tie)
+        return self.directory_response(values, pagination, now, schedule, model)
+
+    def route_stops(self, route_id, query):
+        now, schedule, _, _, (routes, stops, _, _, _, route_ids_by_stop) = self.context()
+        if route_id not in routes:
+            raise HTTPException(404, "Transit route was not found")
+        matches = [self.stop_match(stop, route_ids_by_stop[stop.stop_id], routes) for stop in stops.values()
+                   if route_id in route_ids_by_stop[stop.stop_id]]
+        values, pagination = page(matches, query, key=lambda item: folded(getattr(item, query.sort_by)), tie=lambda item: item.stop_id)
+        return self.directory_response(values, pagination, now, schedule, StopMatch)
+
+    def search(self, category, query, *, include_routes=False):
+        now, schedule, _, _, (routes, stops, _, _, _, route_ids_by_stop) = self.context()
         nearby = []
         matching_routes = set()
         for stop in stops.values():
             distance = distance_m(query.latitude, query.longitude, stop)
-            ids = {trip.route_id for trip, _, _ in by_stop[stop.stop_id]}
+            ids = route_ids_by_stop[stop.stop_id]
             if query.mode:
                 ids = {key for key in ids if routes[key].mode == query.mode}
-            if distance <= query.radius_m and ids:
-                nearby.append(Stop(**stop.model_dump(), distance_m=round(distance, 3),
-                    modes=sorted({routes[key].mode for key in ids}), route_ids=sorted(ids)))
+            if distance <= query.radius_m and (ids or query.mode is None):
+                if include_routes:
+                    nearby.append(self.stop_match(stop, ids, routes, distance=round(distance, 3),
+                        serving_ids=route_ids_by_stop[stop.stop_id]))
+                else:
+                    nearby.append(Stop(**stop.model_dump(), distance_m=round(distance, 3),
+                        modes=sorted({routes[key].mode for key in ids}), route_ids=sorted(ids)))
                 matching_routes.update(ids)
         if category == "stops":
             values, pagination = page(nearby, query, key=lambda item: getattr(item, query.sort_by), tie=lambda item: item.stop_id)
-            response_type = ScheduleResponse[Stop]
+            response_type = ScheduleResponse[StopMatch] if include_routes else ScheduleResponse[Stop]
         else:
             values, pagination = page([routes[key] for key in matching_routes], query,
                 key=lambda item: getattr(item, query.sort_by), tie=lambda item: item.route_id)
@@ -90,7 +132,7 @@ class TransitService:
             timestamps += [getattr(item, field) for item in feed.items]
         stamp = min(timestamps) if timestamps and all(item is not None for item in timestamps) else None
         stale = stamp is not None and (now - stamp).total_seconds() > 60
-        state = "stale" if stale else "fresh" if stamp is not None and available else "unavailable"
+        state = "stale" if stale else "fresh" if stamp is not None and stamp <= now and available else "unavailable"
         actual = state == "fresh" and live is not None and not live.data.simulated and not schedule.data.simulated
         provenance = Provenance(last_live_update_at=stamp,
             source_updated_at=live.data.source_updated_at if live else None,
@@ -114,13 +156,13 @@ class TransitService:
             basis="live_estimate" if estimated is not None else "schedule",
             delay_seconds=int((estimated-scheduled).total_seconds()) if estimated is not None else None)
 
-    def arrivals(self, stop_id, query):
-        now, schedule, live, available, (_, stops, calendars, _, by_stop) = self.context()
+    def arrivals(self, stop_id, query, *, received_at=None):
+        now, schedule, live, available, (_, stops, calendars, _, by_stop, _) = self.context()
         if stop_id not in stops:
             raise HTTPException(404, "Transit stop was not found")
         start = query.start_at or now
         end = start + timedelta(minutes=query.window_minutes)
-        if start < now - timedelta(minutes=5) or start > now + timedelta(hours=24):
+        if start < (received_at or now) - timedelta(minutes=5) or start > now + timedelta(hours=24):
             raise HTTPException(422, "start_at must be between five minutes ago and 24 hours ahead")
         if start < schedule.data.valid_from or end > schedule.data.valid_through:
             raise HTTPException(422, "Requested interval is outside the published schedule horizon")
@@ -174,7 +216,7 @@ class TransitService:
         return ArrivalsResponse(items=rows, pagination=pagination, as_of=now, stop_id=stop_id, provenance=provenance)
 
     def observations(self, category, query):
-        now, schedule, live, available, (_, _, _, trips, _) = self.context()
+        now, schedule, live, available, (_, _, _, trips, _, _) = self.context()
         feed_category = "trips" if category == "delays" else category
         feed, provenance = self.provenance(schedule, live, available, feed_category, now)
         if feed is None and category == "disruptions":

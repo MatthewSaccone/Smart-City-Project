@@ -130,7 +130,7 @@ async def local_server():
 
 
 @asynccontextmanager
-async def local_server_with_identity(authority):
+async def local_server_with_identity(authority, *, environment=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -141,6 +141,8 @@ async def local_server_with_identity(authority):
                 "PARKING_OCCUPANCY_MODE": "fixture"})
     for name in ("PARKING_CACHE_PATH", "PARKING_DATABASE_URL", "PARKING_CATALOG_FILE", "PARKING_PRICING_FILE", "PARKING_OCCUPANCY_FILE"):
         env.pop(name, None)
+    if environment:
+        env.update(environment)
     with tempfile.TemporaryDirectory(prefix="scms-s4-benchmark-") as directory:
         log_path = Path(directory) / "server.log"
         with log_path.open("w", encoding="utf-8") as log:

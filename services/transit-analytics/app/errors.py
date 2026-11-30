@@ -11,7 +11,8 @@ from starlette.exceptions import HTTPException
 from app.models import utc_now
 
 LOG = logging.getLogger("transit")
-CODES = {400: "BAD_REQUEST", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 422: "VALIDATION_FAILED",
+CODES = {400: "BAD_REQUEST", 401: "AUTHENTICATION_REQUIRED", 403: "FORBIDDEN",
+         404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 422: "VALIDATION_FAILED",
          429: "RATE_LIMITED", 500: "INTERNAL_ERROR", 502: "UPSTREAM_FAILURE",
          503: "SERVICE_UNAVAILABLE", 504: "UPSTREAM_TIMEOUT"}
 
@@ -24,7 +25,24 @@ def error_response(request, status, message, details=None, headers=None):
     }}, headers={**(headers or {}), "X-Request-ID": request.state.request_id})
 
 
+class RedactQueries(logging.Filter):
+    """Keep destination/name/coordinate queries out of this service's access logs."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            args = list(record.args)
+            index = 1 if record.name == "httpx" else 2
+            if len(args) > index:
+                path = str(args[index])
+                if "?" in path and (record.name == "httpx" or path.startswith("/v1/transit/")):
+                    args[index] = path.split("?", 1)[0] + "?<query-redacted>"
+                    record.args = tuple(args)
+        return True
+
+
 def install_errors(app):
+    logging.getLogger("httpx").addFilter(RedactQueries())
+    logging.getLogger("uvicorn.access").addFilter(RedactQueries())
     @app.middleware("http")
     async def correlate(request, call_next):
         incoming = request.headers.get("X-Request-ID", "")

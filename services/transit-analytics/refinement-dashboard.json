@@ -1,0 +1,19 @@
+{
+  "verified_at": "2026-11-28T05:08:02.362066+00:00",
+  "browser": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "identity": "temporary signed RSA/JWKS cookie through the existing session helper; Authentik login/refresh not tested",
+  "data": "simulated timetable plus explicit isolated controlled live-path test; no operator data or public geocoder calls",
+  "checks": [
+    "anonymous sign-in error and HTTP-only cookie; token never exposed",
+    "stop-name ambiguity, keyboard selection, schedules, dates, cancellations and honest unknown occupancy",
+    "mode-filtered discovery retains all serving-route names for the arrival board",
+    "route number to advertised stops without manual IDs",
+    "address ambiguity, required explicit radio selection, nearby distances, labels and 390px layout",
+    "provider outage error and unchanged cached location fallback",
+    "controlled fresh estimates age into displayed schedule fallback; optional alert outage preserves arrivals",
+    "BFF action/origin/size/ID/time validation, no-store, roles and expired JWT"
+  ],
+  "passed": true,
+  "uncaught_browser_exceptions": [],
+  "provider_requests": 2
+}

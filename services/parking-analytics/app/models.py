@@ -36,7 +36,7 @@ class ContractModel(BaseModel):
 
 class Facility(ContractModel):
     facility_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
-    name: str = Field(min_length=1, max_length=160)
+    name: str = Field(min_length=1, max_length=160, pattern=r"\S")
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
     capacity: int = Field(gt=0)
@@ -106,14 +106,14 @@ class OccupancySnapshot(SnapshotMetadata):
 
 class ParkingRate(ContractModel):
     rate_id: str = Field(min_length=1, max_length=64)
-    label: str = Field(min_length=1, max_length=160)
+    label: str = Field(min_length=1, max_length=160, pattern=r"\S")
     amount: Money
     unit: Literal["hour", "day", "entry"]
 
 
 class ParkingFee(ContractModel):
     fee_id: str = Field(min_length=1, max_length=64)
-    label: str = Field(min_length=1, max_length=160)
+    label: str = Field(min_length=1, max_length=160, pattern=r"\S")
     amount: Money
 
 

@@ -1,0 +1,114 @@
+{
+  "measured_at": "2026-11-30T04:52:05.647711Z",
+  "environment": {
+    "client_python": "3.11.9",
+    "client_os": "Windows-10-10.0.26200-SP0",
+    "logical_cpus": 20,
+    "client_packages": {
+      "httpx": "0.28.1",
+      "httpcore": "1.0.9",
+      "anyio": "4.16.0",
+      "sniffio": "1.3.1"
+    }
+  },
+  "conditions": {
+    "concurrency": 50,
+    "rounds": 3,
+    "baseline_requests": 20,
+    "http_timeout_seconds": 5,
+    "workers": 1,
+    "dataset": "169 simulated daily trips, 4 stops, 3 routes, historical simulated updates",
+    "external_apis_used": false,
+    "warmup_requests": 6,
+    "persistent_connections": true,
+    "refresh_seconds": 5
+  },
+  "production_scalability_verified": false,
+  "contract_preflight": "passed: all six real HTTP responses match adopted OpenAPI",
+  "baseline": {
+    "requests": 20,
+    "successful_responses": 20,
+    "http_status_counts": {
+      "200": 20
+    },
+    "http_errors": 0,
+    "timeouts": 0,
+    "errors": [],
+    "peak_in_flight": 1,
+    "latency": {
+      "average_ms": 3.099,
+      "p50_ms": 3.066,
+      "p95_ms": 3.526,
+      "max_ms": 3.677
+    },
+    "arrival_latency": {
+      "average_ms": 3.099,
+      "p50_ms": 3.066,
+      "p95_ms": 3.526,
+      "max_ms": 3.677
+    },
+    "arrival_requests": 20,
+    "arrivals_within_1500_ms": 20,
+    "all_arrivals_met_1500_ms": true,
+    "wave_size": 1,
+    "waves": 20
+  },
+  "concurrent_arrivals": {
+    "requests": 150,
+    "successful_responses": 150,
+    "http_status_counts": {
+      "200": 150
+    },
+    "http_errors": 0,
+    "timeouts": 0,
+    "errors": [],
+    "peak_in_flight": 50,
+    "latency": {
+      "average_ms": 125.25,
+      "p50_ms": 119.695,
+      "p95_ms": 238.745,
+      "max_ms": 272.672
+    },
+    "arrival_latency": {
+      "average_ms": 125.25,
+      "p50_ms": 119.695,
+      "p95_ms": 238.745,
+      "max_ms": 272.672
+    },
+    "arrival_requests": 150,
+    "arrivals_within_1500_ms": 150,
+    "all_arrivals_met_1500_ms": true,
+    "wave_size": 50,
+    "waves": 3
+  },
+  "concurrent_mixed": {
+    "requests": 150,
+    "successful_responses": 150,
+    "http_status_counts": {
+      "200": 150
+    },
+    "http_errors": 0,
+    "timeouts": 0,
+    "errors": [],
+    "peak_in_flight": 50,
+    "latency": {
+      "average_ms": 173.632,
+      "p50_ms": 165.192,
+      "p95_ms": 292.147,
+      "max_ms": 335.443
+    },
+    "arrival_latency": {
+      "average_ms": 170.773,
+      "p50_ms": 181.753,
+      "p95_ms": 286.948,
+      "max_ms": 290.946
+    },
+    "arrival_requests": 25,
+    "arrivals_within_1500_ms": 25,
+    "all_arrivals_met_1500_ms": true,
+    "wave_size": 50,
+    "waves": 3
+  },
+  "t055_local_pass": true,
+  "t061_local_pass": true
+}

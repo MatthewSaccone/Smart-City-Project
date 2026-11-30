@@ -1,35 +1,51 @@
 # S6 Public Transit Analytics — T054–T062
 
-Implements the six public GET operations in the adopted
+The [combined S4/S6 PR review](../../docs/reviews/s4-s6-pr-readiness.md) contains
+the latest-main sweep, current verification results and commands for the review worktree.
+
+Implements the six read-only GET operations in the adopted
 [T008 S6 contract](../../docs/api/contracts/S6-Public-Transit.md) and its
 [OpenAPI specification](../../shared/api-contracts/s6-public-transit.openapi.yaml).
-These v1 reads **do not require JWTs**. Provider credentials never belong in caller
-requests. The registry API key is used only by the existing shared registry client.
+The team's later Authentik migration protects business reads with JWTs; health,
+readiness and root remain public. See [AUTHENTICATION.md](AUTHENTICATION.md) for
+roles, token acquisition and the existing dashboard session. Provider credentials
+never belong in caller queries. The registry key is only for the shared registry client.
 
 The bundled timetable and historical observations are **simulated**. No transit
 operator, live feed, GTFS integration or production passenger measurement is claimed.
 Default arrival results use published synthetic schedules, never fabricated live
 predictions. All source labels for simulated inputs begin with `simulated:`.
-See [verification and task coverage](VERIFICATION.md) for executed checks and limits.
+The original [verification and task coverage](VERIFICATION.md) is historical.
+See the current [refinement review](REFINEMENT.md) for fixes, all changed files,
+new discovery/browser checks and measured results, and [SEARCH.md](SEARCH.md)
+for the compatible name/address API additions. Other services and shared files are unchanged.
 
 ## Run independently (PowerShell, repository root)
 
-Use the team's existing Python 3.11+ environment. Dependencies follow the other
-services; only Pydantic is made explicit alongside existing FastAPI/httpx/uvicorn.
+Use the team's existing Python 3.11+ environment and declared development
+requirements. This refinement adds no dependencies.
 The S6 development requirements also declare `sniffio` for HTTPX's async load-test
 client. Profiling found repeated failed optional-module imports without it on
 Windows; installing the declared development dependencies removes that measurement
 overhead. It does not add runtime infrastructure or change the acceptance target.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r services/transit-analytics/requirements-dev.txt
+# In the S6 review worktree, reuse the existing installed environment:
+Set-Location D:\CSprojects\Smart-City-Project-Review
+$python = 'D:\CSprojects\Smart-City-Project\.venv\Scripts\python.exe'
+# For a separate clone, create its own .venv and point $python to that interpreter.
+& $python -m pip install -r services/transit-analytics/requirements-dev.txt
 $env:PYTHONPATH = (Resolve-Path .\services).Path
 $env:REGISTRY_URL = ''
+$env:APP_ENV = 'development'
+$env:JWT_ISSUER = 'http://localhost:8088/application/o/smart-city/'
+$env:JWT_AUDIENCE = 'smart-city-api'
+$env:JWT_JWKS_URL = 'http://localhost:8088/application/o/smart-city/jwks/'
 $env:TRANSIT_DATABASE_PATH = 'services/transit-analytics/data/transit.sqlite'
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir services/transit-analytics --host 127.0.0.1 --port 8086
+& $python -m uvicorn app.main:app --app-dir services/transit-analytics --host 127.0.0.1 --port 8086
 ```
 
-Open <http://127.0.0.1:8086/docs>. `/health` returns
+Open <http://127.0.0.1:8086/docs> and use Authorize with an Authentik access token. `/health` returns
 `{"service":"transit-analytics","status":"healthy"}`. `/ready` returns the same
 two-field shape with `status: ready` while a valid schedule can serve the core
 operations. Missing/expired schedules produce a standard retryable 503 error.
@@ -77,13 +93,14 @@ the primary order while ID tie-breakers remain ascending. IDs are opaque nonblan
 strings, maximum 128 characters. All output instants normalize to UTC `Z`.
 
 ```powershell
+# Obtain $headers as described in AUTHENTICATION.md.
 $base = 'http://127.0.0.1:8086'
-Invoke-RestMethod "$base/v1/transit/stops?latitude=43.0096&longitude=-81.2737&radius_m=1500" | ConvertTo-Json -Depth 8
-Invoke-RestMethod "$base/v1/transit/routes?latitude=43.0096&longitude=-81.2737&radius_m=1500&mode=bus" | ConvertTo-Json -Depth 8
-Invoke-RestMethod "$base/v1/transit/stops/stop-102/arrivals?window_minutes=60" | ConvertTo-Json -Depth 8
-Invoke-RestMethod "$base/v1/transit/delays?route_id=route-5" | ConvertTo-Json -Depth 8
-Invoke-RestMethod "$base/v1/transit/disruptions?route_id=route-5&kind=cancellation" | ConvertTo-Json -Depth 8
-Invoke-RestMethod "$base/v1/transit/occupancy?route_id=route-5" | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/v1/transit/stops?latitude=43.0096&longitude=-81.2737&radius_m=1500" -Headers $headers | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/v1/transit/routes?latitude=43.0096&longitude=-81.2737&radius_m=1500&mode=bus" -Headers $headers | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/v1/transit/stops/stop-102/arrivals?window_minutes=60" -Headers $headers | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/v1/transit/delays?route_id=route-5" -Headers $headers | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/v1/transit/disruptions?route_id=route-5&kind=cancellation" -Headers $headers | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/v1/transit/occupancy?route_id=route-5" -Headers $headers | ConvertTo-Json -Depth 8
 ```
 
 A stop response includes `items`, `pagination`, `as_of`, `source`,
@@ -162,7 +179,8 @@ numbers are rejected; a bad refresh preserves the last accepted snapshots.
 | `TRANSIT_REFRESH_SECONDS` | `5` | Background file reconciliation interval; 0.1–3600 seconds |
 | `TRANSIT_LIVE_RETENTION_SECONDS` | `86400` | Maximum retained-live-snapshot receipt age; positive, at most seven days |
 
-No HTTP provider requests run on the public request path. Filesystem adapters are
+The six original transit operations perform no transit-provider HTTP requests.
+Only explicit address lookup calls the optional geocoder. Filesystem adapters are
 for local bounded snapshots, not uncontrolled network mounts. Their periodic
 content reconciliation recovers changed or missed file updates without a broker.
 No platform-wide broker or completed S5–S7 integration is claimed.
@@ -193,9 +211,11 @@ source-loss/restart tests only inside its own disposable container.
 ## Reproduce verification
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -c services/transit-analytics/pytest.ini services/transit-analytics/tests -q
-.\.venv\Scripts\python.exe services/transit-analytics/tools/benchmark.py --spawn-local --output services/transit-analytics/performance-local.json
-.\.venv\Scripts\python.exe services/transit-analytics/tools/verify_compose.py --output services/transit-analytics/verification-compose.json
+& $python -m pytest -c services/transit-analytics/pytest.ini services/transit-analytics/tests -q
+& $python services/transit-analytics/tools/benchmark.py --spawn-local --output services/transit-analytics/refinement-performance.json
+& $python services/transit-analytics/tools/verify_refinement.py --output services/transit-analytics/refinement-http.json
+& $python services/transit-analytics/tools/verify_refinement.py --docker --output services/transit-analytics/refinement-docker.json
+& $python services/transit-analytics/tools/verify_dashboard.py --output services/transit-analytics/refinement-dashboard.json
 ```
 
 The load script starts a separate local server/cache, validates actual responses
@@ -203,7 +223,7 @@ against the adopted OpenAPI, runs 20 serial arrivals, then three waves of 50
 simultaneous arrivals and three waves of 50 mixed endpoint requests. It records
 averages, p50/p95/max, status counts, timeouts and achieved peak in-flight counts.
 The target is 1,500 ms for every arrival response, not just an average or p95.
-Both scripts remove their own test resources and never load public APIs or team
+The HTTP/Docker/browser verification scripts remove their own test resources and never load public APIs or team
 deployments. Docker tests also verify real registration, heartbeats, restart fallback,
 graceful deregistration and the existing registry regression suite.
 
@@ -214,4 +234,47 @@ dependencies. The implementation and local tests do not prove production scalabi
 
 ## Shared authentication
 
-See [Authentik setup and verification](../../docs/Authentik-Migration.md) before calling protected routes. Existing dated test reports are not verification of the migrated deployment.
+See [S6 Authentik setup and verification](AUTHENTICATION.md) before calling protected
+routes. The previously referenced shared migration document is missing from main.
+The existing `tools/verify_compose.py` is preserved as a smoke test of an already
+configured Authentik deployment/gateway; it does not build an isolated stack.
+Existing dated reports do not verify today's migrated identity deployment.
+
+
+## Natural search and the S6-only dashboard
+
+Users can search stop names, route names/numbers or a submitted destination without
+knowing coordinates/IDs. New authenticated endpoints are `/v1/transit/stops/search`,
+`/routes/search`, `/routes/{route_id}/stops`, `/locations` and `/nearby` under the
+same base. [SEARCH.md](SEARCH.md) documents parameters, provider policy, candidate
+selection, cache limits and compatibility. Existing coordinate operations remain.
+
+With the team's Authentik running, start the frontend in another PowerShell terminal:
+
+```powershell
+Set-Location D:\CSprojects\Smart-City-Project-Review\frontend
+# First install only, or after the lockfile changes:
+npm.cmd ci
+$env:FRONTEND_PUBLIC_URL = 'http://localhost:3000'
+$env:TRANSIT_API_URL = 'http://127.0.0.1:8086'
+npm.cmd run dev -- --hostname localhost --port 3000
+```
+
+Open <http://localhost:3000/services/transit-analytics>, sign in through the existing
+Authentik link, search `Central Station` or route `5`, select a stop and inspect the
+board. Address mode uses free Photon/OpenStreetMap and requires explicit selection;
+real location lookup does not make this demonstration timetable live. Optional
+feed errors, partial coverage and unknown occupancy remain explicit. Current
+production-build and lint results are recorded in the combined PR review.
+
+The page can explicitly reuse the existing map location. Nearby queries pass the
+selected point's coordinates, so another replica can serve them without another
+geocoder lookup or an instance-local selection ID. Existing ID-based API callers
+remain supported; their selections still expire with the original process cache.
+
+Cache write failures no longer reject valid current input. Snapshots remain usable
+in memory and retry persistence with their original receipt time. Corrupt/unavailable
+optional SQLite can recover on refresh; with neither a usable source nor a valid
+cache, readiness correctly remains 503. A live update that cannot distinguish two
+visits to one stop on a loop trip is rejected; schedules remain available, without
+applying one estimate to both visits. Exception-only service calendars are supported.
