@@ -1,4 +1,5 @@
 import ServiceRequestForm from "../../ServiceRequestForm";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -87,15 +88,9 @@ const services = new Map<string, Service>([
   }],
   ["gasoline-analytics", {
     title: "Gasoline Price Analytics",
-    description: "Find nearby stations and filter by fuel type and reported price.",
-    action: "Find fuel prices",
-    fields: [
-      ...coordinates(),
-      radius,
-      { label: "Fuel type", name: "fuel_type", value: "regular_87" },
-      { label: "Maximum price (CAD/L)", name: "max_price_per_litre",
-        type: "number", value: "1.70", min: 0 },
-    ],
+    description: "Find nearby catalogued stations and the latest user-reported prices. Demo stations are explicitly labelled; reports are not verified live prices.",
+    action: "Find gasoline prices",
+    fields: [...coordinates(), radius, {label: "Fuel type (e.g. regular_87 or diesel)", name: "fuel_type", value: "regular_87"}],
   }],
 ]);
 
@@ -105,6 +100,7 @@ export default async function ServicePage({
   params: Promise<{ serviceId: string }>;
 }) {
   const { serviceId } = await params;
+  if (serviceId === "traffic-predictor") redirect("/traffic-predictor");
   const service = services.get(serviceId);
 
   if (!service) notFound();
@@ -135,9 +131,15 @@ export default async function ServicePage({
         <h1 className="mt-5 text-3xl font-bold">{service.title}</h1>
         <p className="mt-2 text-slate-600">{service.description}</p>
 
-      {["parking-analytics", "live-traffic", "construction-incidents", "weather-analytics", "transit-analytics"].includes(serviceId) ? (
+      {["parking-analytics", "live-traffic", "construction-incidents", "weather-analytics", "transit-analytics", "gasoline-analytics"].includes(serviceId) ? (
           <ServiceRequestForm serviceId={serviceId} action={service.action}>
             {fields}
+            {serviceId === "gasoline-analytics" && <label className="grid gap-1">Operation
+              <select name="operation" className="rounded-md border border-slate-300 p-2">
+                <option value="search">Search stations</option>
+                <option value="compare">Compare reported prices</option>
+              </select>
+            </label>}
           </ServiceRequestForm>
         ) : (
           <div className="mt-6 grid gap-4 rounded-xl bg-white p-6">
@@ -154,6 +156,19 @@ export default async function ServicePage({
             </p>
           </div>
         )}
+        {serviceId === "gasoline-analytics" && <>
+          <h2 className="mt-8 text-xl font-semibold">Submit a price report</h2>
+          <p className="city-muted">Use a station ID from search results. All submissions are unverified user reports.</p>
+          <ServiceRequestForm serviceId={serviceId} action="Submit price report">
+            <input type="hidden" name="operation" value="report" />
+            <input type="hidden" name="idempotency_key" defaultValue="" />
+            <label className="grid gap-1">Station ID<input name="station_id" required className="rounded-md border border-slate-300 p-2" /></label>
+            <label className="grid gap-1">Fuel grade<select name="fuel_type" className="rounded-md border border-slate-300 p-2">
+              {["regular_87","midgrade_89","premium_91","premium_93","diesel"].map(f => <option key={f}>{f}</option>)}
+            </select></label>
+            <label className="grid gap-1">Price (CAD/L)<input name="price_per_litre" type="number" min="0.001" max="20" step="0.001" required className="rounded-md border border-slate-300 p-2" /></label>
+          </ServiceRequestForm>
+        </>}
       </section>
     </main>
   );

@@ -167,3 +167,16 @@ A feature should only be described as verified when its required tests or accept
 ## Shared authentication
 
 See [Authentik setup and verification](docs/Authentik-Migration.md) before calling protected routes. Existing dated test reports are not verification of the migrated deployment.
+
+## Final discovery patch
+
+See [implementation report](docs/Final-Patch-Implementation-Report.md), [local/cloud verification runbook](docs/Final-Patch-Runbook.md), [Publish/Find/Subscribe](docs/architecture/Publish-Find-Subscribe.md), and [Dynamic Provisioning](docs/architecture/Dynamic-Provisioning.md). The updated frontend must run inside the Compose network. Previous test artifacts are historical; the final patch report distinguishes executed checks from pending Docker/GKE checks.
+
+## Remaining implementation update
+
+See [follow-up report](docs/Remaining-Implementation-Report.md) and
+[operator runbook](docs/Remaining-Implementation-Runbook.md). S7 now has a persistent
+business API, authenticated price reports and dashboard search/comparison/submission.
+S2 real forecasting still requires actual imported data and model review. The optional
+offline demo uses clearly labelled synthetic history and fuel stations, never fabricated
+live data. S1 remains the approved local/cloud replica demonstration service.

@@ -127,3 +127,7 @@ policy behavior only. `local_demo.py` actually starts workers, performs registry
 and sends HTTP requests, but exercises the starter root endpoint. Neither establishes
 ASR5 acceptance for traffic analytics or high-availability registry behavior. See
 `scripts/scaling/README.md` for exact commands and the recorded verification results.
+
+## Final patch
+
+The application consumers now implement actual discovery and per-process round robin; the existing T009 process prototype is retained for regression tests. The trusted local controller in `scripts/scaling/provision.ps1` provisions and drains real Compose containers and verifies selected instance IDs through Swagger. GKE candidate manifests and restricted RBAC are in `infrastructure/kubernetes/discovery/`. See [Dynamic Provisioning](Dynamic-Provisioning.md) for restrictions and evidence status. Do not claim T009 latency or autoscaling targets have been achieved without measured infrastructure runs.

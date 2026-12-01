@@ -1,0 +1,12 @@
+# Explicitly synthetic S2 history for classroom discovery demos; not live or model data.
+services:
+  traffic-predictor:
+    environment:
+      S2_DATABASE_URL: ""
+      S2_MODEL_VERSION: ""
+      S2_EXPERIMENTAL_PREVIEW: "0"
+      S2_DEMO_DATA: "1"
+      S2_HISTORY_CSV: /demo-data/EXAMPLE_ONLY_historical_traffic.csv
+      S2_HISTORY_METADATA: /demo-data/EXAMPLE_ONLY_history_metadata.json
+    volumes:
+      - ./services/traffic-predictor/tests/fixtures:/demo-data:ro

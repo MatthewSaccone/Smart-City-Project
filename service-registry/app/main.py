@@ -1,7 +1,14 @@
 
+from __future__ import annotations
+
 import asyncio
 import os
 import secrets
+import json
+import logging
+from fastapi.responses import StreamingResponse
+from fastapi import Request
+from typing import TYPE_CHECKING
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -21,7 +28,8 @@ from app.models import (
     DiscoveryResponse,
 )
 from app.repository import RegistryRepository
-from app.postgres_repository import PostgresRegistryRepository
+if TYPE_CHECKING:
+    from app.postgres_repository import PostgresRegistryRepository
 
 
 HEARTBEAT_INTERVAL_SECONDS = int(
@@ -50,6 +58,7 @@ def create_app(
     if repository is not None:
         repo = repository
     elif DATABASE_URL:
+        from app.postgres_repository import PostgresRegistryRepository
         repo = PostgresRegistryRepository(
             DATABASE_URL,
             HEARTBEAT_INTERVAL_SECONDS,
@@ -71,7 +80,10 @@ def create_app(
     async def expiry_loop():
         while True:
             await asyncio.sleep(EXPIRY_SCAN_SECONDS)
-            repo.expire(datetime.now(timezone.utc))
+            try:
+                await asyncio.to_thread(repo.expire, datetime.now(timezone.utc))
+            except Exception:
+                logging.getLogger(__name__).exception("Registry expiry scan failed; retrying")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -204,12 +216,48 @@ def create_app(
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.get("/v1/services")
-    def list_services():
-        return {
-            "services": repo.list_services(
-                datetime.now(timezone.utc)
-            )
-        }
+    def list_services(q: str = ""):
+        now = datetime.now(timezone.utc)
+        catalogue = []
+        for item in repo.list_services(now):
+            instances = repo.get_service(item["service_id"], now)
+            if not instances:
+                continue
+            metadata = instances[0]["metadata"]
+            name = metadata.get("name", item["service_id"])
+            description = metadata.get("description", "")
+            if q.casefold() not in f'{item["service_id"]} {name} {description}'.casefold():
+                continue
+            catalogue.append({**item, "healthy_instance_count": len(instances),
+                "name": name, "description": description,
+                "url": f'/services/{item["service_id"]}',
+                "instances": instances})
+        return {"services": catalogue}
+
+    @app.get("/v1/events")
+    async def subscribe(request: Request, after: int = 0):
+        try:
+            cursor = int(request.headers.get("last-event-id", str(after)))
+            if not 0 <= cursor <= 9223372036854775807:
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(400, "Invalid event cursor")
+        async def stream():
+            nonlocal cursor
+            while not await request.is_disconnected():
+                try:
+                    events = await asyncio.to_thread(repo.events_after, cursor)
+                except Exception:
+                    # Disconnect so EventSource reconnects with its last event ID.
+                    return
+                for event in events:
+                    cursor = event["id"]
+                    yield f'id: {cursor}\nevent: {event["event_type"]}\ndata: {json.dumps(event, default=str)}\n\n'
+                if not events:
+                    yield ": keepalive\n\n"
+                    await asyncio.sleep(1)
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get(
         "/v1/services/{service_id}",
@@ -232,6 +280,8 @@ def create_app(
 
         return {
             "service_id": service_id,
+            "name": instances[0]["metadata"].get("name", service_id),
+            "description": instances[0]["metadata"].get("description", ""),
             "instances": instances,
             "discovered_at": datetime.now(timezone.utc),
         }

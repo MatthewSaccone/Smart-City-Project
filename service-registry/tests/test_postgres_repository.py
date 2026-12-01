@@ -177,3 +177,17 @@ def test_postgres_state_survives_repository_reconnection(repositories):
 
     assert len(discovered) == 1
     assert discovered[0]["instance_id"] == instance_id
+
+
+def test_shared_lifecycle_event_replay(repositories):
+    first, second, service_id, instance_id = repositories
+    now = datetime.now(timezone.utc)
+    first.register(make_request(service_id, instance_id), now)
+    events = [e for e in second.events_after(0) if e['instance_id'] == instance_id]
+    # A fresh test database is recommended for cursor-based tests.
+    assert events and events[-1]['event_type'] == 'service.registered'
+    cursor = events[-1]['id']
+    second.heartbeat(instance_id, now+timedelta(seconds=1))
+    first.deregister(instance_id)
+    events = [e for e in second.events_after(cursor) if e['instance_id'] == instance_id]
+    assert [e['event_type'] for e in events] == ['service.deregistered']

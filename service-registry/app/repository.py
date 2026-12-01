@@ -79,6 +79,31 @@ class RegistryRepository:
                 """
             )
 
+
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS registry_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL,
+                    service_id TEXT NOT NULL, instance_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TRIGGER IF NOT EXISTS registry_event_insert AFTER INSERT ON service_instances BEGIN
+                    INSERT INTO registry_events(event_type,service_id,instance_id)
+                    VALUES ('service.registered',NEW.service_id,NEW.instance_id);
+                END;
+                CREATE TRIGGER IF NOT EXISTS registry_event_update AFTER UPDATE ON service_instances
+                WHEN OLD.status <> NEW.status OR OLD.endpoint <> NEW.endpoint OR OLD.version <> NEW.version OR OLD.metadata_json <> NEW.metadata_json BEGIN
+                    INSERT INTO registry_events(event_type,service_id,instance_id) VALUES (
+                        CASE WHEN NEW.status <> OLD.status AND NEW.status = 'unavailable' THEN 'service.expired'
+                             WHEN NEW.status <> OLD.status AND NEW.status = 'healthy' THEN 'service.registered'
+                             ELSE 'service.updated' END, NEW.service_id,NEW.instance_id);
+                END;
+                CREATE TRIGGER IF NOT EXISTS registry_event_delete AFTER DELETE ON service_instances
+                WHEN OLD.status = 'healthy' BEGIN
+                    INSERT INTO registry_events(event_type,service_id,instance_id)
+                    VALUES ('service.deregistered',OLD.service_id,OLD.instance_id);
+                END;
+            """)
+
     @staticmethod
     def _iso(value: datetime) -> str:
         if value.tzinfo is None:
@@ -111,6 +136,7 @@ class RegistryRepository:
         )
 
         with self._lock, self._connect() as db:
+            db.execute("UPDATE service_instances SET status='unavailable' WHERE instance_id=? AND status='healthy' AND lease_expires_at <= ?", (request["instance_id"], now_s))
             existing = db.execute(
                 """
                 SELECT service_id, registered_at
@@ -309,3 +335,9 @@ class RegistryRepository:
             return db.execute(
                 "SELECT COUNT(*) FROM service_instances"
             ).fetchone()[0]
+
+    def events_after(self, cursor: int) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM registry_events WHERE id > ? ORDER BY id LIMIT 100", (cursor,)
+            ).fetchall()]

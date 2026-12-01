@@ -1,0 +1,10 @@
+# Use with docker-compose.yml and docker-compose.s2-db.yml, not alone.
+services:
+  traffic-predictor:
+    environment:
+      S2_DATABASE_URL: postgresql://traffic_predictor:${S2_DB_PASSWORD:?Set S2_DB_PASSWORD}@s2-postgres:5432/traffic_predictor
+      S2_MODEL_VERSION: ${S2_MODEL_VERSION:-}
+      S2_EXPERIMENTAL_PREVIEW: ${S2_EXPERIMENTAL_PREVIEW:-0}
+    depends_on:
+      s2-postgres:
+        condition: service_healthy

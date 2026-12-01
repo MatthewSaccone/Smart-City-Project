@@ -40,6 +40,8 @@ export default function ServiceRequestForm({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [result, setResult] = useState("");
+  const [instance, setInstance] = useState("");
+  const [dataMode, setDataMode] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,11 +49,21 @@ export default function ServiceRequestForm({
 
     setMessage("");
     setResult("");
+    setInstance("");
+    setDataMode("");
 
     const form = new FormData(event.currentTarget);
     form.set("serviceId", serviceId);
 
-    if (serviceId === "traffic-predictor") {
+    if (serviceId === "gasoline-analytics" && form.get("operation") === "report") {
+      // Keep the same key on retries. Rotate only after successful acceptance.
+      const keyField = event.currentTarget.elements.namedItem("idempotency_key");
+      if (keyField instanceof HTMLInputElement) {
+        if (!keyField.value) keyField.value = crypto.randomUUID();
+        form.set("idempotency_key", keyField.value);
+      }
+    }
+    if (serviceId === "traffic-predictor" && form.get("operation") !== "history") {
       const value = form.get("forecastTime");
       const date = new Date(typeof value === "string" ? value : "");
 
@@ -88,6 +100,12 @@ export default function ServiceRequestForm({
       }
 
       setResult(JSON.stringify(data, null, 2));
+      setInstance(response.headers.get("X-Service-Instance") || "");
+      setDataMode(response.headers.get("X-Data-Mode") || "");
+      if (form.get("operation") === "report") {
+        const keyField = formRef.current?.elements.namedItem("idempotency_key");
+        if (keyField instanceof HTMLInputElement) keyField.value = "";
+      }
     } catch {
       setMessage("Could not reach the dashboard server. Please try again.");
     } finally {
@@ -121,7 +139,9 @@ export default function ServiceRequestForm({
         </p>
       )}
 
-      {result && (
+      {instance && <p className="city-muted">Served by instance: {instance}</p>}
+    {dataMode === "synthetic-demo" && <p role="status" className="city-muted">Synthetic historical demonstration data — not real traffic measurements.</p>}
+    {result && (
         <section aria-label="Service result" aria-live="polite" className="min-w-0">
           <h2 className="mb-2 font-semibold">Service result</h2>
           <pre className="overflow-auto rounded-md bg-slate-100 p-3 text-sm">

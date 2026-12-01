@@ -12,3 +12,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m compileall services service-registry
+
+  gasoline-business-and-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r services/gasoline-analytics/requirements.txt pytest
+      - run: python -m pytest -q tests
+        working-directory: services/gasoline-analytics
+        env:
+          PYTHONPATH: ${{ github.workspace }}/services
+      - run: python -m pytest -q tests
+        working-directory: services/shared
+        env:
+          PYTHONPATH: ${{ github.workspace }}/services

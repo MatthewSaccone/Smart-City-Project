@@ -39,3 +39,7 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 ## Shared authentication
 
 See [Authentik setup and verification](../docs/Authentik-Migration.md) before calling protected routes. Existing dated test reports are not verification of the migrated deployment.
+
+## Discovery-based deployment
+
+Run the frontend through the root Docker Compose stack, which puts its server-side API layer on the same network as registered instance endpoints. `REGISTRY_API_URL` points to the registry entry point, not individual services. Set the Authentik client and callback configuration as described in [the final patch runbook](../docs/Final-Patch-Runbook.md). A host-only Next server generally cannot reach private container IPs on Docker Desktop. `node --test tests/discovery.test.mjs` tests selection, retry and bearer forwarding without browser dependencies.

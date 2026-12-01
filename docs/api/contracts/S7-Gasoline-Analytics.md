@@ -316,3 +316,15 @@ Return `Location: /v1/gas-stations/{station_id}/price-reports/{price_report_id}`
 ## 8. Change control
 
 This contract is the S7 version 1 **implementation target**; it deliberately does not cite current Python implementation files. Breaking changes to endpoints, accepted fuel types, price units/currency, submission semantics or response schemas require contract review and a migration/versioning decision under `API-Standards.md`. Downstream clients and tests must follow the approved contract.
+
+## 9. Implementation status and deliberate security/storage decisions
+
+The follow-up patch implements the four business routes, persistent catalogue and report storage,
+report idempotency, latest-price selection, geographic filtering, comparison and timestamp/freshness
+semantics. The adopted v1 contract originally proposed public reads; the existing shared Authentik
+migration protects all domain reads, and this implementation deliberately retains that stronger policy.
+Application users/moderators can submit reports, while service accounts require `s7:write`; read-only
+service accounts cannot submit. Runtime OpenAPI is generated from FastAPI, and the original shared
+OpenAPI YAML remains the design target. Full response-schema conformance and measured normal-load
+QR1 acceptance remain pending. Local SQLite is a service-owned store, not the registry database.
+A real licensed station catalogue is still required; bundled stations are synthetic and explicitly labelled.

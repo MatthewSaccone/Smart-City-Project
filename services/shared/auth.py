@@ -219,6 +219,9 @@ def protect_service(service_id):
             return
         if not (roles & {"user", "moderator"} or principal.is_moderator):
             raise HTTPException(403, "Application role required")
+        if (service_id == "s7" and method == "POST" and path.startswith("/v1/gas-stations/")
+                and path.endswith("/price-reports") and len(path.split("/")) == 5):
+            return
         if method in {"GET", "HEAD"} or (method == "POST" and (service_id, path) in {
             ("s1", "/v1/traffic/locations"), ("s2", "/v1/traffic/predictions"), ("s3", "/v1/incidents")
         }) or (service_id == "s3" and method in {"PATCH", "DELETE"} and path.startswith("/v1/incidents/")):

@@ -30,3 +30,14 @@ htmlcov/
 # Logs
 *.log
 logs/
+
+# Local runtime state and private keys
+**/data/
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.pem
+**/*.key
+**/*.pfx
+**/credentials*.json
+**/service-account*.json

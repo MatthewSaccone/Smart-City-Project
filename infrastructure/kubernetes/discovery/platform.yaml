@@ -1,0 +1,1162 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: smart-city
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scms-config
+  namespace: smart-city
+data:
+  JWT_ISSUER: https://auth.example.invalid/application/o/smart-city/
+  JWT_AUDIENCE: smart-city-api
+  JWT_JWKS_URL: https://auth.example.invalid/application/o/smart-city/jwks/
+  AUTHENTIK_PUBLIC_URL: https://auth.example.invalid
+  AUTHENTIK_INTERNAL_URL: https://auth.example.invalid
+  AUTHENTIK_CLIENT_ID: smart-city-api
+  FRONTEND_PUBLIC_URL: http://localhost:3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: smart-city
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: registry
+  template:
+    metadata:
+      labels:
+        app: registry
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: registry
+        image: scms/registry:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_DATABASE_URL
+              optional: false
+        - name: REGISTRY_HEARTBEAT_INTERVAL_SECONDS
+          value: '5'
+        - name: REGISTRY_EXPIRY_SCAN_SECONDS
+          value: '1'
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-registry
+  namespace: smart-city
+spec:
+  selector:
+    app: registry
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: registry-pdb
+  namespace: smart-city
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: registry
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: live-traffic
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: live-traffic
+  template:
+    metadata:
+      labels:
+        app: live-traffic
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: live-traffic
+        image: scms/live-traffic:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        - name: S1_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: S1_DATABASE_URL
+              optional: false
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: live-traffic
+  namespace: smart-city
+spec:
+  selector:
+    app: live-traffic
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-predictor
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-predictor
+  template:
+    metadata:
+      labels:
+        app: traffic-predictor
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: traffic-predictor
+        image: scms/traffic-predictor:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        - name: S2_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: S2_DATABASE_URL
+              optional: false
+        - name: S2_MODEL_VERSION
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: S2_MODEL_VERSION
+              optional: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-predictor
+  namespace: smart-city
+spec:
+  selector:
+    app: traffic-predictor
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: construction-incidents
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: construction-incidents
+  template:
+    metadata:
+      labels:
+        app: construction-incidents
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: construction-incidents
+        image: scms/construction-incidents:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        - name: INCIDENTS_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: INCIDENTS_DATABASE_URL
+              optional: false
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: construction-incidents
+  namespace: smart-city
+spec:
+  selector:
+    app: construction-incidents
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parking-analytics
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: parking-analytics
+  template:
+    metadata:
+      labels:
+        app: parking-analytics
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: parking-analytics
+        image: scms/parking-analytics:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        - name: PARKING_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: PARKING_DATABASE_URL
+              optional: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: parking-analytics
+  namespace: smart-city
+spec:
+  selector:
+    app: parking-analytics
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: weather-analytics
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: weather-analytics
+  template:
+    metadata:
+      labels:
+        app: weather-analytics
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: weather-analytics
+        image: scms/weather-analytics:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        - name: WEATHER_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: WEATHER_DATABASE_URL
+              optional: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: weather-analytics
+  namespace: smart-city
+spec:
+  selector:
+    app: weather-analytics
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transit-analytics
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: transit-analytics
+  template:
+    metadata:
+      labels:
+        app: transit-analytics
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: transit-analytics
+        image: scms/transit-analytics:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transit-analytics
+  namespace: smart-city
+spec:
+  selector:
+    app: transit-analytics
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gasoline-analytics
+  namespace: smart-city
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gasoline-analytics
+  template:
+    metadata:
+      labels:
+        app: gasoline-analytics
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      volumes:
+      - name: gasoline-data
+        persistentVolumeClaim:
+          claimName: gasoline-data
+      containers:
+      - name: gasoline-analytics
+        image: scms/gasoline-analytics:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: gasoline-data
+          mountPath: /app/data
+        env:
+        - name: S7_DATABASE_PATH
+          value: /app/data/gasoline.sqlite
+        - name: S7_CATALOG_FILE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: S7_CATALOG_FILE
+              optional: true
+        - name: APP_ENV
+          value: production
+        - name: REGISTRY_URL
+          value: http://service-registry:8080
+        - name: REGISTRY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scms-secrets
+              key: REGISTRY_API_KEY
+              optional: false
+        - name: REGISTRY_LOCAL_READINESS_URL
+          value: http://127.0.0.1:8080/ready
+        - name: REGISTRY_DRAIN_FILE
+          value: /tmp/scms-drain
+        - name: REGISTRY_POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        - name: JWT_JWKS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_JWKS_URL
+        - name: JWT_ALLOW_INSECURE_JWKS
+          value: 'false'
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 6
+          failureThreshold: 2
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 30
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - -c
+              - touch /tmp/scms-drain; sleep 8
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gasoline-data
+  namespace: smart-city
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gasoline-analytics
+  namespace: smart-city
+spec:
+  selector:
+    app: gasoline-analytics
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-docs
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-docs
+  template:
+    metadata:
+      labels:
+        app: api-docs
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: api-docs
+        image: scms/api-docs:replace-me
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: REGISTRY_API_URL
+          value: http://service-registry:8080
+        - name: AUTHENTIK_PUBLIC_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: AUTHENTIK_PUBLIC_URL
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: JWT_AUDIENCE
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-docs
+  namespace: smart-city
+spec:
+  selector:
+    app: api-docs
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: smart-city
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+        scms-component: 'true'
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: frontend
+        image: scms/frontend:replace-me
+        ports:
+        - name: http
+          containerPort: 3000
+        env:
+        - name: REGISTRY_API_URL
+          value: http://service-registry:8080
+        - name: AUTHENTIK_PUBLIC_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: AUTHENTIK_PUBLIC_URL
+        - name: AUTHENTIK_INTERNAL_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: AUTHENTIK_INTERNAL_URL
+        - name: AUTHENTIK_CLIENT_ID
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: AUTHENTIK_CLIENT_ID
+        - name: FRONTEND_PUBLIC_URL
+          valueFrom:
+            configMapKeyRef:
+              name: scms-config
+              key: FRONTEND_PUBLIC_URL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: smart-city
+spec:
+  selector:
+    app: frontend
+  ports:
+  - name: http
+    port: 3000
+    targetPort: 3000
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: scms-replica-operator
+  namespace: smart-city
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments/scale
+  resourceNames:
+  - live-traffic
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - live-traffic
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: registry-private
+  namespace: smart-city
+spec:
+  podSelector:
+    matchLabels:
+      app: registry
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          scms-component: 'true'
+    ports:
+    - protocol: TCP
+      port: 8080

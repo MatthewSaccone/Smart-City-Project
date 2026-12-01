@@ -63,6 +63,13 @@ class RegistrationRequest(BaseModel):
     version: str = Field(default="0.1.0", max_length=64)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("endpoint")
+    @classmethod
+    def validate_endpoint(cls, value: HttpUrl) -> HttpUrl:
+        if value.username or value.password or value.query or value.fragment or value.path not in (None, "", "/"):
+            raise ValueError("endpoint must be an HTTP origin without credentials")
+        return value
+
     @field_validator("metadata")
     @classmethod
     def validate_metadata(cls, value: dict[str, Any]) -> dict[str, Any]:
@@ -93,6 +100,8 @@ class InstanceResponse(BaseModel):
 
 class DiscoveryResponse(BaseModel):
     service_id: str
+    name: str = ""
+    description: str = ""
     instances: list[InstanceResponse]
     discovered_at: datetime
 

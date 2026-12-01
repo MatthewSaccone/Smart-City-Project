@@ -6,6 +6,9 @@ def test_proxy_and_docs(monkeypatch):
     actual=httpx.AsyncClient; calls=[]
     def upstream(request):
         calls.append(request)
+        if request.url.path.startswith('/v1/services/'):
+            service_id = request.url.path.rsplit('/',1)[1]
+            return httpx.Response(200,json={'service_id':service_id,'instances':[{'service_id':service_id,'instance_id':service_id+'-1','endpoint':'http://instance.internal:8080','status':'healthy','lease_expires_at':'2099-01-01T00:00:00Z'}]})
         if request.url.path=='/openapi.json':
             return httpx.Response(200,json={'paths':{'/health':{'get':{}},'/business':{'get':{}}}})
         return httpx.Response(200,json={'ok':True})

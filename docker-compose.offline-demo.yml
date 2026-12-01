@@ -1,0 +1,17 @@
+# Explicit synthetic-data demonstration. Never use this as production data.
+services:
+  traffic-predictor:
+    environment:
+      S2_DATABASE_URL: ""
+      S2_MODEL_VERSION: ""
+      S2_EXPERIMENTAL_PREVIEW: "0"
+      S2_HISTORY_CSV: /app/demo-data/EXAMPLE_ONLY_historical_traffic.csv
+      S2_HISTORY_METADATA: /app/demo-data/EXAMPLE_ONLY_history_metadata.json
+      S2_DEMO_DATA: "1"
+  gasoline-analytics:
+    environment:
+      S7_CATALOG_FILE: /app/catalogue/DEMO_ONLY.json
+      S7_DATABASE_PATH: /app/data/demo-gasoline.sqlite
+  weather-analytics:
+    environment:
+      WEATHER_PROVIDER: simulated

@@ -39,6 +39,7 @@ class PostgresRegistryRepository:
 
     def _initialize(self):
         with self._connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(4471001)")
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS service_instances (
@@ -71,6 +72,41 @@ class PostgresRegistryRepository:
                 """
             )
 
+            db.execute("""CREATE TABLE IF NOT EXISTS registry_events (
+                id BIGSERIAL PRIMARY KEY, event_type TEXT NOT NULL,
+                service_id TEXT NOT NULL, instance_id TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+            db.execute("""CREATE OR REPLACE FUNCTION registry_event_lock() RETURNS trigger AS $$
+                BEGIN PERFORM pg_advisory_xact_lock(4471002); RETURN NULL; END;
+            $$ LANGUAGE plpgsql""")
+            db.execute("""CREATE OR REPLACE FUNCTION registry_record_event() RETURNS trigger AS $$
+                DECLARE kind TEXT;
+                BEGIN
+                    IF TG_OP = 'DELETE' THEN
+                        IF OLD.status = 'healthy' THEN
+                            INSERT INTO registry_events(event_type,service_id,instance_id)
+                            VALUES ('service.deregistered',OLD.service_id,OLD.instance_id);
+                        END IF;
+                        RETURN OLD;
+                    ELSIF TG_OP = 'INSERT' THEN kind := 'service.registered';
+                    ELSIF OLD.status <> NEW.status THEN
+                        IF NEW.status = 'healthy' THEN kind := 'service.registered';
+                        ELSE kind := 'service.expired'; END IF;
+                    ELSIF OLD.endpoint IS DISTINCT FROM NEW.endpoint OR OLD.version IS DISTINCT FROM NEW.version
+                        OR OLD.metadata IS DISTINCT FROM NEW.metadata THEN kind := 'service.updated';
+                    ELSE RETURN NEW;
+                    END IF;
+                    INSERT INTO registry_events(event_type,service_id,instance_id)
+                    VALUES (kind,NEW.service_id,NEW.instance_id);
+                    RETURN NEW;
+                END;
+            $$ LANGUAGE plpgsql""")
+            db.execute("DROP TRIGGER IF EXISTS registry_event_write_lock ON service_instances")
+            db.execute("CREATE TRIGGER registry_event_write_lock BEFORE INSERT OR UPDATE OR DELETE ON service_instances FOR EACH STATEMENT EXECUTE FUNCTION registry_event_lock()")
+            db.execute("DROP TRIGGER IF EXISTS registry_event_change ON service_instances")
+            db.execute("CREATE TRIGGER registry_event_change AFTER INSERT OR UPDATE OR DELETE ON service_instances FOR EACH ROW EXECUTE FUNCTION registry_record_event()")
+
     @staticmethod
     def _validate_datetime(value: datetime) -> datetime:
         if value.tzinfo is None:
@@ -101,6 +137,7 @@ class PostgresRegistryRepository:
         expiry = now + timedelta(seconds=self.lease_seconds)
 
         with self._connect() as db:
+            db.execute("UPDATE service_instances SET status='unavailable' WHERE instance_id=%s AND status='healthy' AND lease_expires_at <= %s", (request["instance_id"], now))
             row = db.execute(
                 """
                 INSERT INTO service_instances (
@@ -269,3 +306,9 @@ class PostgresRegistryRepository:
             ).fetchone()
 
             return row["total"]
+
+    def events_after(self, cursor: int) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM registry_events WHERE id > %s ORDER BY id LIMIT 100", (cursor,)
+            ).fetchall()]

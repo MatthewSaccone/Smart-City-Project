@@ -1,0 +1,7 @@
+{
+  "source": "synthetic_demo_catalogue_not_real_stations",
+  "stations": [
+    {"station_id":"demo-station-a","name":"Demo Fuel Station A (synthetic)","address":"Example location A, London, ON","latitude":43.0096,"longitude":-81.2737,"available_fuel_types":["regular_87","diesel"]},
+    {"station_id":"demo-station-b","name":"Demo Fuel Station B (synthetic)","address":"Example location B, London, ON","latitude":43.012,"longitude":-81.272,"available_fuel_types":["regular_87","premium_91"]}
+  ]
+}

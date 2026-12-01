@@ -55,6 +55,14 @@ export default function TrafficPredictorPage() {
     />
   </label>
 </ServiceRequestForm>
+        <h2 className="mt-8 text-xl font-semibold">Historical traffic patterns</h2>
+        <p className="city-muted">Historical analysis is separate from forecasting. Predictions require an approved model or an explicitly enabled development preview.</p>
+        <ServiceRequestForm serviceId="traffic-predictor" action="Get historical patterns">
+          <input type="hidden" name="operation" value="history" />
+          <label className="grid gap-1">Latitude<input name="latitude" type="number" step="any" min="-90" max="90" defaultValue="43.0096" required className={inputStyle} /></label>
+          <label className="grid gap-1">Longitude<input name="longitude" type="number" step="any" min="-180" max="180" defaultValue="-81.2737" required className={inputStyle} /></label>
+          <label className="grid gap-1">Radius (metres)<input name="radius_m" type="number" min="1" max="10000" defaultValue="500" required className={inputStyle} /></label>
+        </ServiceRequestForm>
       </section>
     </main>
   );

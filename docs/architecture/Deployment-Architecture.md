@@ -143,3 +143,12 @@ Record:
 | Weather Analytics | Pending | Pending | Pending | Not verified |
 | Transit Analytics | Pending | Pending | Pending | Not verified |
 | Gasoline Analytics | Pending | Pending | Pending | Not verified |
+## Final patch update (supersedes earlier target for the discovery demonstration)
+
+Local: Docker Compose places the frontend, Swagger consumer, HAProxy, two registry APIs, shared PostgreSQL, Authentik, domain databases and S1–S7 on a private network. The browser accesses the frontend on port 3000; local API documentation is on 8091 and registry diagnostics on 8090, bound to loopback. Original domain host ports remain for existing local tools. Each ready domain instance publishes a unique private IP origin. See [runbook](../Final-Patch-Runbook.md).
+
+GKE: `infrastructure/kubernetes/discovery/` contains a candidate private ClusterIP architecture with a two-replica registry Deployment, readiness-filtered entry Service, domain Deployments, Downward API pod-IP registration, readiness/liveness probes, preStop drain flag, a registry disruption budget, restricted namespace scaling Role and registry ingress policy. It requires actual images, externally provisioned PostgreSQL/PostGIS databases, S2 dataset, HTTPS Authentik configuration and secrets injected by the operator. No GKE deployment has been verified. Existing Cloud Run plan above is historical; do not report it as current deployment evidence. Existing HPA prototypes are not automatically applied.
+
+### Subsequent implementation update
+
+S7 uses its own persistent SQLite database, a Compose named volume, and a single-replica GKE Deployment with a ReadWriteOnce PVC and Recreate strategy. Keep S7 single-replica until an appropriate shared database is implemented and tested. S5/S6 default local SQLite files now use named volumes. The S2 optional integration overlay joins its PostgreSQL backend to the full Compose network. See [remaining implementation runbook](../Remaining-Implementation-Runbook.md). Cloud deployment remains unverified.

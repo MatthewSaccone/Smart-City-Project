@@ -230,3 +230,25 @@ Complete this section as implementation proceeds.
 At minimum, assess persistence durability, multi-process consistency, authentication, heartbeat recovery semantics, instance identity constraints, real-time expiry testing, replication, and failover.
 
 A successful local unit-test run does not establish the ASR3/ASR4 failover and replication requirements.
+## Final patch supersedes PR2 runtime discovery details
+
+See [Publish-Find-Subscribe](Publish-Find-Subscribe.md) and [Dynamic-Provisioning](Dynamic-Provisioning.md). The original instance schema and management endpoints remain. The catalogue now supports `q` search and returns name, description, stable consumer URL and eligible instance records. Detailed discovery returns metadata and actual per-instance HTTP origins. A new `registry_events` table and database triggers record lifecycle events in the same transaction as instance changes; `/v1/events` supports SSE resume through `Last-Event-ID` or `after`. Both PostgreSQL-backed registry replicas use the same event log. Existing repeated registration and deletion status codes are preserved (unknown DELETE returns 404; desired absence is idempotent). The expiry scanner now retries storage failures and HAProxy checks `/ready` instead of `/health`. PostgreSQL remains a single storage dependency; this is registry API failover, not database high availability.
+
+```mermaid
+sequenceDiagram
+    participant C as Consumer
+    participant H as HAProxy
+    participant A as Registry 1
+    participant B as Registry 2
+    participant P as Shared PostgreSQL
+    H->>A: GET /ready fails
+    H->>B: GET /ready succeeds
+    C->>H: Find
+    H->>B: Forward lookup
+    B->>P: Read current leases
+    P-->>B: Results
+    B-->>C: Healthy instances via HAProxy
+    H->>A: /ready succeeds on recovery
+```
+
+The two-replica PostgreSQL deployment and HAProxy test are pending real infrastructure validation. SQLite-backed tests and real HTTP replay were run independently.

@@ -6,12 +6,7 @@ import { createContext, useContext, useEffect, useState, type FormEvent, type Re
 export type Place = { label: string; latitude: number; longitude: number };
 const LocationContext = createContext<{ place: Place | null }>({ place: null });
 export const useCityLocation = () => useContext(LocationContext);
-const services = [
-  ["live-traffic", "Traffic Analytics"], ["traffic-predictor", "Traffic Predictor"],
-  ["construction-incidents", "Construction & Incidents"], ["parking-analytics", "Parking Analytics"],
-  ["weather-analytics", "Weather Analytics"], ["transit-analytics", "Public Transit Analytics"],
-  ["gasoline-analytics", "Gasoline Prices Analytics"],
-];
+type Service = {id:string; name:string; description:string; url:string; count:number};
 export function AddressSearch({ onSelect, label = "Enter your address", id = "city-address" }: {
   onSelect: (place: Place) => void; label?: string; id?: string;
 }) {
@@ -59,21 +54,31 @@ export default function CityShell({ children }: { children: ReactNode }) {
   const [place, setPlace] = useState<Place | null>(null);
   const [hidden, setHidden] = useState(false);
   const [notice, setNotice] = useState("");
-  const [status, setStatus] = useState<Record<string, number> | null>(null);
+  const [catalogue, setCatalogue] = useState<Service[] | null>(null);
+  const [search, setSearch] = useState("");
   useEffect(() => {
     try { const saved = JSON.parse(sessionStorage.getItem("city-place") || "null");
       if (saved && typeof saved.label === "string" && Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude)) setPlace(saved);
     } catch { /* No saved location. */ }
+  }, []);
+  useEffect(() => {
     let active = true;
+    let revision = 0;
     async function refresh() {
-      try { const response = await fetch("/api/service-status", { cache: "no-store" });
+      const current = ++revision;
+      try { const response = await fetch(`/api/service-status?q=${encodeURIComponent(search)}`, { cache: "no-store" });
         if (!response.ok) throw new Error();
-        const data = await response.json(); if (active) setStatus(data.services);
-      } catch { if (active) setStatus(null); }
+        const data = await response.json(); if (active && current === revision) setCatalogue(data.catalogue);
+      } catch { if (active && current === revision) setCatalogue(null); }
     }
     void refresh(); const interval = setInterval(refresh, 15000);
-    return () => { active = false; clearInterval(interval); };
-  }, []);
+    const events = new EventSource("/api/service-events");
+    events.onopen = () => { void refresh(); };
+    for (const event of ["service.registered","service.deregistered","service.expired","service.updated"]) {
+      events.addEventListener(event, () => { void refresh(); });
+    }
+    return () => { active = false; clearInterval(interval); events.close(); };
+  }, [search]);
   function choose(item: Place) {
     setPlace(item); setNotice("");
     try { sessionStorage.setItem("city-place", JSON.stringify(item)); } catch { /* Storage can be disabled. */ }
@@ -88,13 +93,14 @@ export default function CityShell({ children }: { children: ReactNode }) {
       {!hidden && <aside id="city-panel" className="city-panel" aria-label={selected ? "Service form" : "Available services"}>
         {selected ? <>{place && <div className="city-current">Selected location<strong>{place.label}</strong></div>}{children}</> : <>
           <h1>List of Available Services</h1><p className="city-muted">Choose a location, then open a service.</p>
-          <ul className="city-services">{services.map(([id, name]) => {
-            const count = status?.[id] ?? 0;
-            const available = status !== null && count > 0;
-            return <li key={id}><Link href={id === "traffic-predictor" ? "/traffic-predictor" : `/services/${id}`} onClick={event => {
-              if (!place || !available) { event.preventDefault(); setNotice(!place ? "Please search for and select a valid address first." : status === null ? "Service status is unknown. Please try again shortly." : `${name} is currently unavailable. Please choose another service.`); }
-            }}><span>{name}</span><span className={`city-badge ${available ? "is-available" : ""}`}>{status === null ? "Unknown" : available ? "Available" : "Unavailable"}</span></Link></li>;
-          })}</ul><p className="city-muted">Availability refreshes every 15 seconds.</p></>}
+          <label>Search services <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by service name" /></label>
+          {catalogue === null && <p role="status">Service availability is temporarily unknown.</p>}
+          {catalogue?.length === 0 && <p role="status">No matching available services.</p>}
+          <ul className="city-services">{catalogue?.map(service => <li key={service.id}>
+            <Link href={service.url} onClick={event => {
+              if (!place) { event.preventDefault(); setNotice("Please search for and select a valid address first."); }
+            }}><span>{service.name}</span><span className="city-badge is-available">{service.count} available</span></Link>
+          </li>)}</ul><p className="city-muted">Live registry updates; refresh fallback every 15 seconds.</p></>}
         {notice && <p role="alert" className="city-notice">{notice}</p>}
       </aside>}
       <div className="city-location"><AddressSearch onSelect={choose} />

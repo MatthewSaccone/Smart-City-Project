@@ -126,6 +126,8 @@ async def attach_request_id(request: Request, call_next):
     request.state.request_id = request_id_from_header(request.headers.get("X-Request-ID"))
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.state.request_id
+    if os.getenv("S2_DEMO_DATA") == "1":
+        response.headers["X-Data-Mode"] = "synthetic-demo"
     return response
 
 
@@ -161,7 +163,7 @@ def ready():
 def root():
     return {
         "service": SERVICE_ID,
-        "message": "Starter service is running",
+        "message": "Traffic Predictor is running",
     }
 
 

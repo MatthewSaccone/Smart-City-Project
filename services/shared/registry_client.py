@@ -3,6 +3,17 @@ import logging
 import os
 import socket
 import uuid
+from pathlib import Path
+
+SERVICE_METADATA = {
+    "live-traffic": ("Live Traffic Analytics", "Traffic conditions and route delays"),
+    "traffic-predictor": ("Traffic Predictor", "Historical traffic and prediction"),
+    "construction-incidents": ("Construction and Incident Reporting", "Incident reports"),
+    "parking-analytics": ("Parking Analytics", "Parking facilities and availability"),
+    "weather-analytics": ("Weather and Air Quality", "Weather and air quality"),
+    "transit-analytics": ("Public Transit", "Transit arrivals and routes"),
+    "gasoline-analytics": ("Gasoline Price Analytics", "Nearby fuel stations and timestamped user-reported prices"),
+}
 from typing import Any
 
 import httpx
@@ -33,11 +44,18 @@ class RegistryClient:
         metadata: dict[str, Any] | None = None,
     ):
         self.service_id = service_id
+        if os.getenv("REGISTRY_INSTANCE_ADDRESS") == "auto":
+            endpoint = f"http://{socket.gethostbyname(socket.gethostname())}:8080"
+        elif os.getenv("REGISTRY_POD_IP"):
+            endpoint = f"http://{os.environ['REGISTRY_POD_IP']}:8080"
         self.endpoint = endpoint.rstrip("/")
         self.registry_url = registry_url.rstrip("/")
         self.api_key = api_key
         self.heartbeat_interval = heartbeat_interval
-        self.metadata = metadata or {}
+        name, description = SERVICE_METADATA.get(service_id, (service_id, ""))
+        self.metadata = {"name": name, "description": description, "api": "/openapi.json", **(metadata or {})}
+        self.readiness_url = os.getenv("REGISTRY_LOCAL_READINESS_URL")
+        self._confirmed = asyncio.Event()
 
         hostname = socket.gethostname()
         unique_suffix = uuid.uuid4().hex[:12]
@@ -51,6 +69,13 @@ class RegistryClient:
         self._registered = False
         self._stopping = False
 
+    @property
+    def registered(self) -> bool:
+        return self._registered
+
+    async def wait_registered(self, timeout: float = 30) -> None:
+        await asyncio.wait_for(self._confirmed.wait(), timeout)
+
     async def start(self) -> None:
         """Start the background registration and heartbeat loop."""
 
@@ -59,6 +84,7 @@ class RegistryClient:
 
         self._http = httpx.AsyncClient(
             timeout=httpx.Timeout(5.0),
+            trust_env=False,
             headers={
                 "X-Registry-API-Key": self.api_key,
             },
@@ -91,7 +117,7 @@ class RegistryClient:
 
             self._task = None
 
-        if self._registered and self._http is not None:
+        if self._http is not None:
             try:
                 response = await self._http.delete(
                     f"{self.registry_url}/v1/instances/"
@@ -118,6 +144,7 @@ class RegistryClient:
                 )
 
         self._registered = False
+        self._confirmed.clear()
 
         if self._http is not None:
             await self._http.aclose()
@@ -145,6 +172,7 @@ class RegistryClient:
         response.raise_for_status()
 
         self._registered = True
+        self._confirmed.set()
 
         logger.info(
             "Registered %s at %s",
@@ -175,6 +203,7 @@ class RegistryClient:
             )
 
             self._registered = False
+            self._confirmed.clear()
             return False
 
         response.raise_for_status()
@@ -194,6 +223,25 @@ class RegistryClient:
 
         while not self._stopping:
             try:
+                drain_flag = os.getenv("REGISTRY_DRAIN_FILE")
+                if drain_flag and Path(drain_flag).exists():
+                    if self._registered:
+                        await self._http.delete(f"{self.registry_url}/v1/instances/{self.instance_id}")
+                    self._registered = False
+                    self._confirmed.clear()
+                    await asyncio.sleep(self.heartbeat_interval)
+                    continue
+                if self.readiness_url:
+                    # Separate client: never send registry management credentials to the service.
+                    async with httpx.AsyncClient(timeout=6, trust_env=False) as probe:
+                        response = await probe.get(self.readiness_url)
+                        if response.status_code != 200:
+                            if self._registered:
+                                await self._http.delete(f"{self.registry_url}/v1/instances/{self.instance_id}")
+                            self._registered = False
+                            self._confirmed.clear()
+                            await asyncio.sleep(self.heartbeat_interval)
+                            continue
                 if not self._registered:
                     await self._register()
                 else:
@@ -209,6 +257,8 @@ class RegistryClient:
                 raise
 
             except httpx.HTTPStatusError as exc:
+                self._registered = False
+                self._confirmed.clear()
                 logger.error(
                     "Registry returned HTTP %s for %s: %s",
                     exc.response.status_code,
@@ -226,6 +276,8 @@ class RegistryClient:
                 )
 
             except httpx.HTTPError:
+                self._registered = False
+                self._confirmed.clear()
                 logger.exception(
                     "Registry communication failed for %s",
                     self.service_id,
@@ -239,6 +291,8 @@ class RegistryClient:
                 )
 
             except Exception:
+                self._registered = False
+                self._confirmed.clear()
                 logger.exception(
                     "Unexpected registration error for %s",
                     self.service_id,

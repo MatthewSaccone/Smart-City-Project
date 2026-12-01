@@ -5,6 +5,9 @@ import copy
 import re
 import os
 from typing import Any
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from collections import defaultdict
 
 import httpx
 from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
@@ -13,13 +16,13 @@ from fastapi.responses import Response
 
 
 SERVICES = {
-    "s1": {"name": "Live Traffic Analytics", "url": "http://live-traffic:8080"},
-    "s2": {"name": "Traffic Predictor", "url": "http://traffic-predictor:8080"},
-    "s3": {"name": "Construction & Incident Reporting", "url": "http://construction-incidents:8080"},
-    "s4": {"name": "Parking Analytics", "url": "http://parking-analytics:8080"},
-    "s5": {"name": "Weather & Air Quality", "url": "http://weather-analytics:8080"},
-    "s6": {"name": "Public Transit Analytics", "url": "http://transit-analytics:8080"},
-    "s7": {"name": "Gasoline Price Analytics", "url": "http://gasoline-analytics:8080"},
+    "s1": {"name": "Live Traffic Analytics", "id": "live-traffic"},
+    "s2": {"name": "Traffic Predictor", "id": "traffic-predictor"},
+    "s3": {"name": "Construction & Incident Reporting", "id": "construction-incidents"},
+    "s4": {"name": "Parking Analytics", "id": "parking-analytics"},
+    "s5": {"name": "Weather & Air Quality", "id": "weather-analytics"},
+    "s6": {"name": "Public Transit Analytics", "id": "transit-analytics"},
+    "s7": {"name": "Gasoline Price Analytics", "id": "gasoline-analytics"},
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
@@ -106,12 +109,43 @@ def namespace_security(operation: dict, service_key: str) -> None:
     operation["security"] = rewritten_security
 
 
+_cursors = defaultdict(int)
+
+async def discover(client, service):
+    registry = os.getenv("REGISTRY_API_URL", "http://service-registry:8080").rstrip("/")
+    response = await client.get(f"{registry}/v1/services/{service['id']}", timeout=3)
+    if response.status_code != 200:
+        raise HTTPException(503, "No discoverable instance")
+    body = response.json()
+    if body.get("service_id") != service["id"]:
+        raise HTTPException(502, "Invalid discovery response")
+    instances = []
+    for item in body.get("instances", []):
+        try:
+            url = urlsplit(item["endpoint"])
+            expiry = datetime.fromisoformat(item["lease_expires_at"].replace("Z", "+00:00"))
+            if (item["service_id"] == service["id"] and item["status"] == "healthy"
+                    and expiry > datetime.now(timezone.utc) and url.scheme in ("http", "https")
+                    and url.hostname and not url.username and not url.password
+                    and url.path in ("", "/") and not url.query and not url.fragment):
+                instances.append(item)
+        except (KeyError, ValueError, TypeError):
+            continue
+    if not instances:
+        raise HTTPException(503, "No discoverable instance")
+    instances.sort(key=lambda item: item["instance_id"])
+    offset = _cursors[service["id"]] % len(instances)
+    _cursors[service["id"]] = offset + 1
+    return instances[offset:] + instances[:offset]
+
+
 async def fetch_spec(
     client: httpx.AsyncClient,
     service_key: str,
     service: dict,
 ) -> dict:
-    response = await client.get(f"{service['url']}/openapi.json")
+    instance = (await discover(client, service))[0]
+    response = await client.get(instance["endpoint"].rstrip("/") + "/openapi.json")
     response.raise_for_status()
     return response.json()
 
@@ -239,7 +273,8 @@ async def proxy_request(
     if service is None:
         raise HTTPException(status_code=404, detail="Unknown service")
 
-    upstream_url = f"{service['url']}/{path}"
+    if any(segment in {"..", "."} for segment in path.split("/")) or path.startswith("/") or "\\" in path:
+        raise HTTPException(400, "Invalid service path")
 
     headers = {
         key: value
@@ -260,14 +295,22 @@ async def proxy_request(
     body = await request.body()
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            upstream = await client.request(
-                method=request.method,
-                url=upstream_url,
-                params=request.query_params,
-                content=body,
-                headers=headers,
-            )
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            instances = await discover(client, service)
+            safe = request.method in {"GET", "HEAD"}
+            candidates = instances[:2 if safe else 1]
+            for i, instance in enumerate(candidates):
+                try:
+                    upstream = await client.request(
+                        method=request.method, url=instance["endpoint"].rstrip("/") + "/" + path,
+                        params=request.query_params, content=body, headers=headers,
+                    )
+                    if safe and upstream.status_code in {502,503,504} and i+1 < len(candidates):
+                        continue
+                    break
+                except httpx.RequestError:
+                    if i+1 == len(candidates):
+                        raise
     except httpx.RequestError as exc:
         raise HTTPException(
             status_code=502,
@@ -285,6 +328,7 @@ async def proxy_request(
         }
     }
 
+    response_headers["X-Service-Instance"] = instance["instance_id"]
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,

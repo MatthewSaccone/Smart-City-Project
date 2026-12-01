@@ -1,8 +1,9 @@
+import { DiscoveryError, invokeDiscovered } from "@/lib/discovery.mjs";
 import { accessToken, frontendUrl } from "@/lib/auth";
 
 const routes = {
   "parking-analytics": {
-    url: (process.env.PARKING_API_URL || "http://localhost:8084") + "/v1/parking/facilities",
+    path: "/v1/parking/facilities",
     query: {
       south: "min_lat",
       west: "min_lon",
@@ -11,7 +12,7 @@ const routes = {
     },
   },
   "live-traffic": {
-    url: (process.env.LIVE_TRAFFIC_API_URL || "http://localhost:8081") + "/v1/traffic/congestion/route",
+    path: "/v1/traffic/congestion/route",
     query: {
       start_latitude: "start_latitude",
       start_longitude: "start_longitude",
@@ -20,7 +21,7 @@ const routes = {
     },
   },
   "construction-incidents": {
-    url: (process.env.INCIDENTS_API_URL || "http://localhost:8083") + "/v1/incidents",
+    path: "/v1/incidents",
     query: {
       latitude: "latitude",
       longitude: "longitude",
@@ -28,7 +29,7 @@ const routes = {
     },
   },
   "weather-analytics": {
-    url: (process.env.WEATHER_API_URL || "http://localhost:8085") + "/v1/weather/current",
+    path: "/v1/weather/current",
     query: {
       latitude: "latitude",
       longitude: "longitude",
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
     return Number(raw);
   }
 
-  let url: URL;
+  let path: string;
   let options: RequestInit = {
     method: "GET",
     cache: "no-store",
@@ -78,8 +79,15 @@ export async function POST(request: Request) {
       if (typeof stop !== "string" || !stop.trim() || stop.trim().length > 128) {
         throw new Error("Enter a valid stop ID.");
       }
-      const base = process.env.TRANSIT_API_URL || "http://transit-analytics:8080";
-      url = new URL(`${base}/v1/transit/stops/${encodeURIComponent(stop.trim())}/arrivals`);
+      path = `/v1/transit/stops/${encodeURIComponent(stop.trim())}/arrivals`;
+    } else if (id === "traffic-predictor" && form.get("operation") === "history") {
+      const params = new URLSearchParams({
+        latitude: String(numberField("latitude")),
+        longitude: String(numberField("longitude")),
+        radius_m: String(numberField("radius_m")),
+        timezone: "America/Toronto",
+      });
+      path = `/v1/traffic/history/patterns?${params}`;
     } else if (id === "traffic-predictor") {
       const time = form.get("forecast_time_utc");
       const forecast = typeof time === "string" ? Date.parse(time) : NaN;
@@ -93,7 +101,7 @@ export async function POST(request: Request) {
         throw new Error("Choose a future forecast time within the next seven days.");
       }
 
-      url = new URL((process.env.TRAFFIC_PREDICTOR_API_URL || "http://localhost:8082") + "/v1/traffic/predictions");
+      path = "/v1/traffic/predictions";
       options = {
         ...options,
         method: "POST",
@@ -113,11 +121,34 @@ export async function POST(request: Request) {
       id === "weather-analytics"
     ) {
       const route = routes[id];
-      url = new URL(route.url);
+      const params = new URLSearchParams();
 
       for (const [field, parameter] of Object.entries(route.query)) {
-        url.searchParams.set(parameter, String(numberField(field)));
+        params.set(parameter, String(numberField(field)));
       }
+      path = `${route.path}?${params}`;
+    } else if (id === "gasoline-analytics" && form.get("operation") === "report") {
+      const station = form.get("station_id");
+      const fuel = form.get("fuel_type");
+      const key = form.get("idempotency_key");
+      if (typeof station !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(station)
+          || typeof key !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
+        throw new Error("Enter a valid station ID and report request key.");
+      }
+      path = `/v1/gas-stations/${encodeURIComponent(station)}/price-reports`;
+      options = {...options, method: "POST", headers: {"Content-Type":"application/json","Idempotency-Key":key},
+        body: JSON.stringify({fuel_type:fuel, price_per_litre:numberField("price_per_litre"),currency:"CAD"})};
+    } else if (id === "gasoline-analytics") {
+      const params = new URLSearchParams({
+        latitude: String(numberField("latitude")),
+        longitude: String(numberField("longitude")),
+        radius_m: String(numberField("radius_m")),
+      });
+      const fuel = form.get("fuel_type");
+      if (typeof fuel === "string" && fuel.trim()) params.set("fuel_type", fuel.trim());
+      const comparing = form.get("operation") === "compare";
+      if (comparing && !params.has("fuel_type")) throw new Error("Fuel type is required for comparison.");
+      path = `${comparing ? "/v1/gas-prices/comparisons" : "/v1/gas-stations"}?${params}`;
     } else {
       return Response.json(
         { message: "This service is not connected yet." },
@@ -136,10 +167,8 @@ export async function POST(request: Request) {
   try {
     const upstreamHeaders = new Headers(options.headers);
     upstreamHeaders.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(url, {
-      ...options,
-      headers: upstreamHeaders,
-      signal: AbortSignal.timeout(5000),
+    const {response, instanceId} = await invokeDiscovered(String(id), path, {
+      ...options, headers: upstreamHeaders,
     });
 
     const data = await response.json().catch(() => null);
@@ -164,8 +193,12 @@ export async function POST(request: Request) {
       );
     }
 
-    return Response.json(data);
-  } catch {
+    return Response.json(data, {status: response.status, headers: {
+      "X-Service-Instance": instanceId,
+      ...(response.headers.get("X-Data-Mode") ? {"X-Data-Mode": response.headers.get("X-Data-Mode")!} : {}),
+    }});
+  } catch (error) {
+    if (error instanceof DiscoveryError) return Response.json({message: error.message}, {status:503});
     return Response.json(
       { message: "Could not get a response from the service. Check that it is running, then retry." },
       { status: 502 },
