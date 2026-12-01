@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import { AddressSearch, useCityLocation, type Place } from "./CityShell";
 
+import ServiceResult from "./ServiceResult";
+
 type Props = {
   serviceId: string;
   action: string;
@@ -39,7 +41,7 @@ export default function ServiceRequestForm({
   }, [place, radius, serviceId]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [result, setResult] = useState("");
+  const [result, setResult] = useState<{data: unknown; operation: string} | null>(null);
   const [instance, setInstance] = useState("");
   const [dataMode, setDataMode] = useState("");
 
@@ -48,7 +50,7 @@ export default function ServiceRequestForm({
     if (busy) return;
 
     setMessage("");
-    setResult("");
+    setResult(null);
     setInstance("");
     setDataMode("");
 
@@ -99,7 +101,7 @@ export default function ServiceRequestForm({
         return;
       }
 
-      setResult(JSON.stringify(data, null, 2));
+      setResult({ data, operation: String(form.get("operation") || "") });
       setInstance(response.headers.get("X-Service-Instance") || "");
       setDataMode(response.headers.get("X-Data-Mode") || "");
       if (form.get("operation") === "report") {
@@ -139,16 +141,7 @@ export default function ServiceRequestForm({
         </p>
       )}
 
-      {instance && <p className="city-muted">Served by instance: {instance}</p>}
-    {dataMode === "synthetic-demo" && <p role="status" className="city-muted">Synthetic historical demonstration data — not real traffic measurements.</p>}
-    {result && (
-        <section aria-label="Service result" aria-live="polite" className="min-w-0">
-          <h2 className="mb-2 font-semibold">Service result</h2>
-          <pre className="overflow-auto rounded-md bg-slate-100 p-3 text-sm">
-            {result}
-          </pre>
-        </section>
-      )}
+      {result && <ServiceResult serviceId={serviceId} operation={result.operation} data={result.data} instance={instance} dataMode={dataMode} />}
     </form>
     </>
   );
