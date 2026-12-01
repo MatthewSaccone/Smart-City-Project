@@ -43,3 +43,15 @@ def test_cached_reads_are_fast(client):
     timed(client, *READS[0])
     samples = sorted(timed(client, *READS[0])[1] for _ in range(50))
     assert samples[int(len(samples) * 0.95) - 1] < 0.1
+
+
+def test_guidance_within_2000ms_with_production_timeout_when_provider_hangs(client, provider, clock, make_service):
+    # Uses the real 1.5 s provider timeout. Weather and air quality must be fetched at the
+    # same time; one after the other would take about 3 s.
+    client.app.state.weather = make_service(timeout=1.5)
+    timed(client, "/v1/weather/travel-guidance", {})
+    provider.mode = {"weather": "hang", "air": "hang"}
+    clock.now = NOW + timedelta(minutes=6)
+    response, elapsed = timed(client, "/v1/weather/travel-guidance", {})
+    assert response.status_code == 200 and elapsed < LIMIT, elapsed
+    assert {item["dataset"] for item in response.json()["inputs"]} == {"weather_observation", "air_quality"}

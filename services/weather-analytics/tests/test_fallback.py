@@ -95,3 +95,25 @@ def test_hung_provider_is_cut_off_by_time_budget(client, provider, clock):
     clock.now = NOW + timedelta(minutes=6)
     body = current(client).json()
     assert body["provenance"]["data_status"] == "cached"
+
+
+def test_storage_failure_does_not_break_fresh_reads(client, provider):
+    # Fresh data from the provider is still returned when saving it to disk fails.
+    service = client.app.state.weather
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+    service.store.save_bundle = broken
+    response = current(client)
+    assert response.status_code == 200
+    assert response.json()["provenance"]["data_status"] == "live"
+
+
+def test_unreadable_trend_history_is_503_not_500(client):
+    def broken(*args, **kwargs):
+        raise OSError("database locked")
+    client.app.state.weather.store.samples = broken
+    response = client.get("/v1/environment/trends", params={
+        **POINT, "metric": "temperature_c", "start_at": z(NOW - timedelta(hours=4)), "end_at": z(NOW)})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"

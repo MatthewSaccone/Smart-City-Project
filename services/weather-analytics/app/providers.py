@@ -153,7 +153,12 @@ class OpenMeteoProvider(Provider):
         if not isinstance(units, dict):
             return
         for key, unit in expected.items():
-            if key in units and units[key] != unit:
+            if key not in units:
+                continue
+            # "µ" can be written with two different characters (micro sign U+00B5 or
+            # Greek mu U+03BC). Treat them as the same so a valid unit is not rejected.
+            received = str(units[key]).replace("µ", "μ")
+            if received != unit:
                 raise ProviderInvalid(f"unexpected unit {units[key]} for {key}")
 
     async def weather(self, latitude, longitude, *, now, past_days=2):
