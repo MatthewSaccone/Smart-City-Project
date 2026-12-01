@@ -135,7 +135,7 @@ export default function ServiceRequestForm({
       {message && (
         <p role="alert" className="text-sm text-red-700">
           {message}
-          {message.includes("Sign in") && <> <a href="/api/auth/login" className="underline">Sign in with Authentik</a></>}
+          {message.includes("Sign in") && <> <a href="/sign-in" className="underline">Sign in</a></>}
         </p>
       )}
 

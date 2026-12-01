@@ -50,12 +50,23 @@ function MapView({ place }: { place: Place | null }) {
 }
 export default function CityShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  if (pathname === "/sign-in" || pathname === "/sign-up") return <>{children}</>;
+  return <DashboardShell>{children}</DashboardShell>;
+}
+function DashboardShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const selected = pathname === "/traffic-predictor" ? "traffic-predictor" : pathname.split("/services/")[1];
   const [place, setPlace] = useState<Place | null>(null);
   const [hidden, setHidden] = useState(false);
   const [notice, setNotice] = useState("");
   const [catalogue, setCatalogue] = useState<Service[] | null>(null);
   const [search, setSearch] = useState("");
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/session", {cache:"no-store"}).then(r => r.ok ? r.json() : {signedIn:false}).then(d => { if(active) setSignedIn(d.signedIn === true); }).catch(() => { if(active) setSignedIn(false); });
+    return () => {active = false;};
+  }, [pathname]);
   useEffect(() => {
     try { const saved = JSON.parse(sessionStorage.getItem("city-place") || "null");
       if (saved && typeof saved.label === "string" && Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude)) setPlace(saved);
@@ -85,8 +96,7 @@ export default function CityShell({ children }: { children: ReactNode }) {
   }
   return <LocationContext.Provider value={{ place }}><div className="city-app">
     <header className="city-header"><Link href="/" className="city-brand">Smart City<span>London, Ontario</span></Link>
-      <nav aria-label="Authentication"><a href="/api/auth/login">Sign in with Authentik</a>
-      <form method="post" action="/api/auth/logout"><button type="submit">Sign out of dashboard</button></form></nav>
+      <nav aria-label="Authentication">{signedIn === true ? <form method="post" action="/api/auth/logout"><button type="submit">Sign out of dashboard</button></form> : signedIn === false ? <><Link href="/sign-in">Sign in</Link><Link className="sc-nav-register" href="/sign-up">Create account</Link></> : <span>Checking session…</span>}</nav>
     </header>
     <div className="city-workspace"><MapView place={place} />
       <button className="city-toggle" type="button" aria-expanded={!hidden} aria-controls="city-panel" onClick={() => setHidden(!hidden)}>{hidden ? "☰ Show services" : "‹ Hide panel"}</button>

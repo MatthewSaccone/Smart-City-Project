@@ -40,7 +40,7 @@ const routes = {
 export async function POST(request: Request) {
   if (request.headers.get("origin") !== new URL(frontendUrl).origin) return Response.json({ message: "Forbidden" }, { status: 403 });
   const token = await accessToken();
-  if (!token) return Response.json({ message: "Sign in with Authentik before making a request." }, { status: 401 });
+  if (!token) return Response.json({ message: "Sign in before making a request." }, { status: 401 });
   let form: FormData;
 
   try {

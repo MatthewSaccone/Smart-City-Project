@@ -488,6 +488,8 @@ services:
       AUTHENTIK_PUBLIC_URL: ${AUTHENTIK_PUBLIC_URL:-http://localhost:8088}
       AUTHENTIK_INTERNAL_URL: http://authentik-server:9000
       AUTHENTIK_CLIENT_ID: ${AUTHENTIK_CLIENT_ID:-smart-city-api}
+      AUTHENTIK_LOGIN_FLOW: ${AUTHENTIK_LOGIN_FLOW:-default-authentication-flow}
+      AUTHENTIK_ENROLLMENT_FLOW: ${AUTHENTIK_ENROLLMENT_FLOW:-default-enrollment-flow}
       FRONTEND_PUBLIC_URL: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
     ports:
       - "127.0.0.1:3000:3000"
