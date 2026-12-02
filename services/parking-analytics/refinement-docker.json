@@ -1,0 +1,82 @@
+{
+  "verified_at": "2026-11-26T00:36:34.397343+00:00",
+  "production_verified": false,
+  "identity": "isolated signed RSA/JWKS fixture, normal Authentik verifier/permissions; not an Authentik server",
+  "data": "simulated parking and HTTP geocoding fixture; no public API load",
+  "schema_startup_address_workflow_health_permissions": "passed",
+  "registration_and_heartbeat": "passed",
+  "performance": {
+    "measured_at": "2026-11-26T00:37:02.599424Z",
+    "environment": {
+      "client_python": "3.11.9",
+      "client_os": "Windows-10-10.0.26200-SP0",
+      "logical_cpus": 20
+    },
+    "conditions": {
+      "source": "simulated inputs",
+      "facilities": 3,
+      "observations_per_estimate": 1000,
+      "concurrent_estimators": 25,
+      "concurrent_readers": 5,
+      "rounds": 3,
+      "warmup_rounds": 3,
+      "serial_requests_per_read_operation": 10,
+      "estimator_deadline_ms": null
+    },
+    "sequential_reads": {
+      "populated_search": {
+        "requests": 10,
+        "p50_ms": 6.755,
+        "p95_ms": 8.291,
+        "max_ms": 8.291
+      },
+      "empty_search": {
+        "requests": 10,
+        "p50_ms": 6.403,
+        "p95_ms": 7.855,
+        "max_ms": 7.855
+      },
+      "facility_detail": {
+        "requests": 10,
+        "p50_ms": 6.06,
+        "p95_ms": 8.533,
+        "max_ms": 8.533
+      }
+    },
+    "reads_during_estimation": {
+      "populated_search": {
+        "requests": 15,
+        "p50_ms": 403.336,
+        "p95_ms": 455.809,
+        "max_ms": 455.809
+      },
+      "empty_search": {
+        "requests": 15,
+        "p50_ms": 76.031,
+        "p95_ms": 168.758,
+        "max_ms": 168.758
+      },
+      "facility_detail": {
+        "requests": 15,
+        "p50_ms": 28.484,
+        "p95_ms": 48.444,
+        "max_ms": 48.444
+      }
+    },
+    "estimation": {
+      "requests": 75,
+      "p50_ms": 444.209,
+      "p95_ms": 541.583,
+      "max_ms": 563.864
+    },
+    "peak_in_flight_estimates": 25,
+    "reads_started_during_estimation": 32,
+    "errors": [],
+    "t040_local_pass": true,
+    "t044_local_pass": true,
+    "production_scalability_verified": false
+  },
+  "postgres_outage_restart_preserves_catalog_rates_occupancy_and_dates": "passed",
+  "postgres_reconnect": "passed",
+  "registry_regression": ".....................                                                    [100%]\n=============================== warnings summary ===============================\n../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1\n  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n21 passed, 1 warning in 3.66s"
+}

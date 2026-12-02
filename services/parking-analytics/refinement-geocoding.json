@@ -1,0 +1,61 @@
+{
+  "verified_at": "2026-11-26T00:01:55.999218+00:00",
+  "public_requests": 1,
+  "query": "100 King Street W, Toronto, ON",
+  "provider": "https://photon.komoot.io/api/",
+  "status": "passed",
+  "matches": {
+    "items": [
+      {
+        "location_id": "loc_6e710224dcf69850c598bd7c",
+        "label": "First Canadian Place, 100 King Street West, Toronto, Ontario, M5X 1C7, Canada",
+        "latitude": 43.6487681,
+        "longitude": -79.3816921,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-26T00:01:56.641071Z"
+      },
+      {
+        "location_id": "loc_993456f2cd31ec26d735008d",
+        "label": "100 King Street, Toronto, Ontario, M9N 1J3, Canada",
+        "latitude": 43.70587,
+        "longitude": -79.51617,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-26T00:01:56.641071Z"
+      },
+      {
+        "location_id": "loc_8e1fe86917543120352d2590",
+        "label": "100 King Street, Toronto, Ontario, M9N 1J3, Canada",
+        "latitude": 43.7058216,
+        "longitude": -79.5159334,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-26T00:01:56.641071Z"
+      },
+      {
+        "location_id": "loc_facfb0fefb75352eb598290b",
+        "label": "Maplebridge, 100 King Street West, Toronto, Ontario, M5X 1C9, Canada",
+        "latitude": 43.6487407,
+        "longitude": -79.3819497,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-26T00:01:56.641071Z"
+      },
+      {
+        "location_id": "loc_85733f126a54a14c34ae5785",
+        "label": "The Great Canadian Bagel, 100 King Street West, Toronto, Ontario, M5X 1E1, Canada",
+        "latitude": 43.6482457,
+        "longitude": -79.3831317,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-26T00:01:56.641071Z"
+      }
+    ],
+    "requires_selection": true,
+    "cached": false,
+    "message": "Choose the matching location before searching for parking.",
+    "attribution": "Location data \u00a9 OpenStreetMap contributors (ODbL), geocoding by Photon/komoot"
+  },
+  "elapsed_ms": 644.218
+}

@@ -17,15 +17,22 @@ def fingerprint(model):
 class Database:
     def __init__(self, path):
         self.path = Path(path)
+        # Repository startup reads initialize the schema. Retaining this object
+        # lets later refreshes retry an unavailable cache without restarting S6.
+
+    def connect(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self.connect()) as connection, connection:
+        connection = sqlite3.connect(self.path, timeout=1)
+        try:
             connection.execute("""CREATE TABLE IF NOT EXISTS transit_datasets (
                 namespace TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('schedule','live')),
                 revision TEXT NOT NULL, payload TEXT NOT NULL CHECK(length(payload)<=8388608),
                 received_at TEXT NOT NULL, PRIMARY KEY(namespace,kind))""")
-
-    def connect(self):
-        return sqlite3.connect(self.path, timeout=2)
+            connection.commit()
+            return connection
+        except Exception:
+            connection.close()
+            raise
 
     def read(self, namespace):
         with closing(self.connect()) as connection:

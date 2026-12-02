@@ -13,6 +13,12 @@ MIN_DWELL_SECONDS = 30
 MAX_GAP_SECONDS = 60
 
 
+def congestion_for_ratio(ratio):
+    if ratio is None:
+        return "unknown"
+    return "full" if ratio >= 1 else "high" if ratio >= .8 else "moderate" if ratio >= .5 else "low"
+
+
 def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     lat1, lon1, lat2, lon2 = map(radians, (lat1, lon1, lat2, lon2))
     a = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
@@ -65,8 +71,7 @@ def estimate_occupancy(
         count = len(timestamps)
         occupied = min(count, facility.capacity) if count else None
         ratio = occupied / facility.capacity if occupied is not None else None
-        congestion = ("unknown" if ratio is None else "full" if ratio >= 1 else
-                      "high" if ratio >= 0.8 else "moderate" if ratio >= 0.5 else "low")
+        congestion = congestion_for_ratio(ratio)
         results.append(OccupancyEstimate(
             facility_id=facility.facility_id,
             estimated_occupied_spaces=occupied,

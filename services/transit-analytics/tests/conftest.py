@@ -5,13 +5,26 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 import app.main as main
+import app.errors as errors
 import app.repository as repository
+from app.locations import LocationSearch
 
 NOW = datetime(2026, 11, 22, 12, tzinfo=timezone.utc)
 AREA = {"latitude": 43.0096, "longitude": -81.2737, "radius_m": 1500}
+
+
+@pytest.fixture(autouse=True)
+def isolated_geocoder(monkeypatch):
+    # Unit tests must never contact a public geocoder. The actual HTTP/Docker
+    # verifiers launch separate processes with the real configured HTTP client.
+    def unexpected(request):
+        raise AssertionError("Use a controlled geocoding response in unit tests")
+    monkeypatch.setattr(main, "LocationSearch", lambda: LocationSearch(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(unexpected))))
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +34,7 @@ def configuration(tmp_path, monkeypatch):
             monkeypatch.delenv(name, raising=False)
     clock = SimpleNamespace(now=NOW)
     monkeypatch.setattr(repository, "utc_now", lambda: clock.now)
+    monkeypatch.setattr(errors, "utc_now", lambda: clock.now)
     monkeypatch.setattr(main, "REGISTRY_URL", None)
     for kind in ("schedule", "live"):
         path = tmp_path / (kind + ".json")

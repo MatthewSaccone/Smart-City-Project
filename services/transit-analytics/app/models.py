@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import (AfterValidator, AwareDatetime, BaseModel, BeforeValidator,
-                      ConfigDict, Field, PlainSerializer, model_validator)
+                      ConfigDict, Field, PlainSerializer, field_validator, model_validator)
 
 
 def utc_now():
@@ -42,9 +42,15 @@ class Pagination(Model):
     has_more: bool
 
 
+class PageQuery(Model):
+    limit: int = Field(default=25, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+    sort_order: Literal["asc", "desc"] = "asc"
+
+
 class StopDefinition(Model):
     stop_id: Identifier
-    name: str = Field(min_length=1, max_length=256)
+    name: str = Field(min_length=1, max_length=256, pattern=r"\S")
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
 
@@ -57,7 +63,7 @@ class Stop(StopDefinition):
 
 class Route(Model):
     route_id: Identifier
-    short_name: str = Field(min_length=1, max_length=64)
+    short_name: str = Field(min_length=1, max_length=64, pattern=r"\S")
     long_name: str | None = Field(default=None, max_length=256)
     mode: Mode
     agency_id: Identifier | None
@@ -106,7 +112,7 @@ class Disruption(Model):
     disruption_id: Identifier
     kind: Literal["disruption", "cancellation", "outage", "detour"]
     status: Literal["active", "planned", "resolved"]
-    message: str = Field(min_length=1, max_length=1000)
+    message: str = Field(min_length=1, max_length=1000, pattern=r"\S")
     route_ids: list[Identifier] = Field(max_length=10000)
     stop_ids: list[Identifier] = Field(max_length=10000)
     starts_at: Timestamp
@@ -130,6 +136,13 @@ class Occupancy(Model):
     capacity: int | None = Field(ge=1)
     occupancy_percent: float | None = Field(ge=0, le=100)
     observed_at: Timestamp
+
+    @field_validator("passenger_count", "capacity", "occupancy_percent", mode="before")
+    @classmethod
+    def reject_boolean_measurements(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("Passenger measurements must be numbers or null, not booleans")
+        return value
 
     @model_validator(mode="after")
     def coherent(self):
@@ -199,14 +212,14 @@ class ErrorEnvelope(Model):
 
 class Agency(Model):
     agency_id: Identifier
-    name: str = Field(min_length=1, max_length=256)
+    name: str = Field(min_length=1, max_length=256, pattern=r"\S")
 
 
 class Calendar(Model):
     service_id: Identifier
     start_date: date
     end_date: date
-    weekdays: list[int] = Field(min_length=1, max_length=7)
+    weekdays: list[int] = Field(max_length=7)
     added_dates: list[date] = Field(default_factory=list, max_length=3660)
     removed_dates: list[date] = Field(default_factory=list, max_length=3660)
 
@@ -216,6 +229,8 @@ class Calendar(Model):
             raise ValueError("Invalid service calendar")
         if len(set(self.weekdays)) != len(self.weekdays) or set(self.added_dates) & set(self.removed_dates):
             raise ValueError("Conflicting calendar dates")
+        if not self.weekdays and not self.added_dates:
+            raise ValueError("A service calendar needs weekdays or explicit operating dates")
         return self
 
     def operates(self, day):

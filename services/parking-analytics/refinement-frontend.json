@@ -1,0 +1,36 @@
+{
+  "verified_at": "2026-11-26T00:23:30.846097+00:00",
+  "lint": {
+    "exit_code": 0,
+    "errors": 0,
+    "warnings": 1,
+    "existing_warning": "unused inputStyle in frontend/src/app/traffic-predictor/page.tsx"
+  },
+  "typescript": {
+    "command": "npx tsc --noEmit",
+    "exit_code": 0
+  },
+  "production_build": {
+    "command": "npm run build",
+    "exit_code": 1,
+    "compilation": "passed",
+    "typescript": "passed",
+    "blocked_at": "prerender /services/[serviceId]",
+    "reason": "runtime params accessed without Suspense under existing cacheComponents configuration"
+  },
+  "baseline_reproduction": {
+    "commit": "0ed204a",
+    "method": "git archive HEAD frontend in a temporary directory; junction to same installed npm dependencies; only temporary turbopack.root adjusted for dependency resolution",
+    "compilation": "passed",
+    "typescript": "passed",
+    "same_prerender_failure": true,
+    "repository_shared_files_changed": false,
+    "temporary_snapshot_removed": true
+  },
+  "browser_evidence": "refinement-dashboard.json",
+  "route_type_generation": {
+    "command": "npx next typegen",
+    "exit_code": 0,
+    "verified_at": "2026-11-26T00:40:20.477641+00:00"
+  }
+}

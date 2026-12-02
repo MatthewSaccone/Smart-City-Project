@@ -1,0 +1,22 @@
+{
+  "verified_at": "2026-11-30T04:25:16.879561+00:00",
+  "browser": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "identity": "ephemeral RSA/JWKS cookie; existing session helper and normal JWT checks; OAuth login/refresh not exercised",
+  "parking_data": "simulated",
+  "geocoder": "isolated HTTP fixture; no public provider calls",
+  "checks": [
+    "anonymous search gives clear sign-in error",
+    "typed address, ambiguity, required explicit selection and keyboard radio work",
+    "nearby cards show currency, observation time and honest simulated occupancy",
+    "facility rates/fees and unknown provider timestamps; details focus and return focus",
+    "filter changes clear previous results and empty results explain coverage",
+    "390px viewport, associated input labels and live status region",
+    "provider outage is actionable; cached destination remains usable without guessing",
+    "real API handler enforces origin, allowlist, IDs, radius, no-store, roles and expired JWT",
+    "existing map selection reuses coordinates without another geocoder lookup or replica-local ID"
+  ],
+  "frontend_mode": "production",
+  "uncaught_browser_exceptions": [],
+  "provider_requests": 2,
+  "passed": true
+}

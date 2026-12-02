@@ -1,0 +1,35 @@
+{
+  "verified_at": "2026-11-28T04:53:39.522885+00:00",
+  "lint": {
+    "exit_code": 0,
+    "errors": 0,
+    "warnings": 1,
+    "existing_warning": "unused inputStyle in frontend/src/app/traffic-predictor/page.tsx",
+    "final_verification_at": "2026-11-28T05:13:59.235345+00:00"
+  },
+  "type_generation": {
+    "command": "npx next typegen",
+    "exit_code": 0,
+    "final_verification_at": "2026-11-28T05:13:59.235345+00:00"
+  },
+  "typescript": {
+    "command": "npx tsc --noEmit",
+    "exit_code": 0,
+    "final_verification_at": "2026-11-28T05:13:59.235345+00:00"
+  },
+  "production_build": {
+    "command": "npm run build",
+    "exit_code": 1,
+    "compilation": "passed",
+    "typescript": "passed",
+    "blocked_at": "prerender /services/[serviceId]",
+    "reason": "unchanged shared route uses runtime params without Suspense under cacheComponents"
+  },
+  "baseline": {
+    "commit": "0ed204a",
+    "shared_page_and_config_unchanged": true,
+    "same_failure_reproduced_on_main_during_s4_review": true,
+    "s6_development_browser_flow": "refinement-dashboard.json"
+  },
+  "final_verification_note": "Lint, Next route type generation and tsc were rerun after the serving_routes fix; all exited 0. Production-build evidence retains its original recorded run."
+}

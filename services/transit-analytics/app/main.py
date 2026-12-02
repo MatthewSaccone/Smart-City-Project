@@ -13,6 +13,8 @@ from app.models import HealthResponse, ReadyResponse
 from app.repository import Repository
 from app.routes import router
 from app.service import TransitService
+from app.locations import LocationSearch
+from app.discovery_routes import router as discovery_router
 
 
 logging.basicConfig(level=logging.INFO)
@@ -32,55 +34,46 @@ REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 async def lifespan(app: FastAPI):
     app.state.token_verifier = TokenVerifier(JWTSettings.from_env())
     registry_client = None
-    repository = Repository()
-    app.state.repository = repository
-    app.state.database = repository.database
-    app.state.transit = TransitService(repository)
-    await asyncio.to_thread(repository.refresh)
-
-    if REGISTRY_URL:
-        if not REGISTRY_API_KEY:
-            raise RuntimeError(
-                "REGISTRY_API_KEY must be configured "
-                "when REGISTRY_URL is provided"
-            )
-
-        registry_client = RegistryClient(
-            service_id=SERVICE_ID,
-            endpoint=SERVICE_ENDPOINT,
-            registry_url=REGISTRY_URL,
-            api_key=REGISTRY_API_KEY,
-            heartbeat_interval=5.0,
-            metadata={
-                "environment": os.getenv(
-                    "APP_ENV",
-                    "development",
-                ),
-            },
-        )
-
-        await registry_client.start()
-
-    app.state.registry_client = registry_client
-    repository.start()
-
+    repository = None
+    locations = None
     try:
+        if REGISTRY_URL and not REGISTRY_API_KEY:
+            raise RuntimeError("REGISTRY_API_KEY must be configured when REGISTRY_URL is provided")
+        locations = LocationSearch()
+        app.state.locations = locations
+        repository = Repository()
+        app.state.repository = repository
+        app.state.database = repository.database
+        app.state.transit = TransitService(repository)
+        await asyncio.to_thread(repository.refresh)
+        if REGISTRY_URL:
+            registry_client = RegistryClient(service_id=SERVICE_ID, endpoint=SERVICE_ENDPOINT,
+                registry_url=REGISTRY_URL, api_key=REGISTRY_API_KEY, heartbeat_interval=5.0,
+                metadata={"environment": os.getenv("APP_ENV", "development")})
+            await registry_client.start()
+        app.state.registry_client = registry_client
+        repository.start()
         yield
-
     finally:
         try:
-            await asyncio.to_thread(repository.close)
+            if locations is not None:
+                await locations.close()
         finally:
-            if registry_client is not None:
-                await registry_client.stop()
+            try:
+                if repository is not None:
+                    await asyncio.to_thread(repository.close)
+            finally:
+                if registry_client is not None:
+                    await registry_client.stop()
 
 
 app = FastAPI(dependencies=[protect_service("s6")],
     title="Public Transit Analytics",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 app.include_router(router)
+app.include_router(discovery_router)
 install_errors(app)
 
 

@@ -106,12 +106,22 @@ class WeatherService:
             raise ProviderInvalid(type(exc).__name__) from exc
         if entry.retrieved_at > now + GRACE or parse(bundle["current"]["observed_at"]) > now + GRACE:
             raise ProviderInvalid("future timestamp")
-        cell = self.cell(latitude, longitude)
-        await asyncio.to_thread(self.store.save_bundle, kind, cell, bundle)
-        await asyncio.to_thread(self.store.save_samples, cell, self._samples(kind, entry, now),
-                                bundle["source"], now)
+        await self._save(kind, self.cell(latitude, longitude), bundle, entry, now)
         entry.history_days = past_days
         return entry
+
+    async def _save(self, kind: str, cell: str, bundle: dict, entry: Entry, now: datetime) -> None:
+        """Store a freshly fetched bundle and its hourly history.
+
+        Saving is best effort: the fresh data is already in memory, so a storage
+        problem (disk full, database down) is logged instead of failing the request.
+        """
+        try:
+            await asyncio.to_thread(self.store.save_bundle, kind, cell, bundle)
+            await asyncio.to_thread(self.store.save_samples, cell, self._samples(kind, entry, now),
+                                    bundle["source"], now)
+        except Exception as exc:
+            LOG.warning("Could not save %s data for %s: %s", kind, cell, type(exc).__name__)
 
     def _samples(self, kind: str, entry: Entry, now: datetime) -> list[tuple[str, datetime, float]]:
         past = [row for row in entry.hourly if row["time"] <= now]
@@ -151,14 +161,7 @@ class WeatherService:
             return hit
         async with self.locks[key]:
             if getattr(self.store, "url", None):
-                bundles = await asyncio.to_thread(self.store.load_bundles)
-                for saved_kind, saved_cell, bundle in bundles:
-                    if (saved_kind, saved_cell) != key:
-                        continue
-                    saved = self._entry(bundle, refreshed=False)
-                    previous = self.entries.get(key)
-                    if previous is None or saved.retrieved_at > previous.retrieved_at:
-                        self.entries[key] = saved
+                await self._load_shared(key)
             if (hit := usable()) is not None:
                 return hit
             try:
@@ -169,11 +172,32 @@ class WeatherService:
                 if key in self.entries:
                     return self.entries[key], "cached"
                 raise self._upstream(exc) from exc
-            previous = self.entries.get(key)
-            entry.history_days = max(past_days, previous.history_days if previous and previous.refreshed else 0)
+            # history_days records how many past days THIS fetch contains, so a later
+            # trend request knows whether it still needs to backfill older history.
             self.entries[key] = entry
             self.failures.pop(key, None)
             return entry, "live"
+
+    async def _load_shared(self, key: tuple[str, str]) -> None:
+        """With a shared database (several replicas), pick up a newer bundle saved by another replica.
+
+        Best effort: if the database cannot be read, keep using what is already in memory.
+        """
+        try:
+            bundles = await asyncio.to_thread(self.store.load_bundles)
+        except Exception as exc:
+            LOG.warning("Could not read shared weather data: %s", type(exc).__name__)
+            return
+        for saved_kind, saved_cell, bundle in bundles:
+            if (saved_kind, saved_cell) != key:
+                continue
+            try:
+                saved = self._entry(bundle, refreshed=False)
+            except Exception:
+                continue  # a damaged row is skipped, the same as at startup
+            previous = self.entries.get(key)
+            if previous is None or saved.retrieved_at > previous.retrieved_at:
+                self.entries[key] = saved
 
     @staticmethod
     def _upstream(exc: ProviderError) -> ServiceError:
@@ -330,15 +354,15 @@ class WeatherService:
         first = query.start_at.replace(minute=0, second=0, microsecond=0)
         if query.resolution == "daily":
             first = first.replace(hour=0)
-        points, updated, sources, earliest = await asyncio.to_thread(
-            self.store.samples, cell, query.metric, first, end)
-        if earliest is None or earliest > first:
-            # Backfill history from the provider once; an outage only makes coverage partial.
+        points, updated, sources = await self._read_samples(cell, query.metric, first, end)
+        if self._has_gap(points, first, end, step):
+            # Some part of the range has no stored history (for example, the service was
+            # off, or this area was not requested for a few days). Ask the provider for
+            # the missing past days once; if it is down, coverage is just reported as partial.
             days = min(31, math.ceil((now - query.start_at).total_seconds() / 86400) + 1)
             try:
                 await self.bundle(kind, query.latitude, query.longitude, past_days=days)
-                points, updated, sources, earliest = await asyncio.to_thread(
-                    self.store.samples, cell, query.metric, first, end)
+                points, updated, sources = await self._read_samples(cell, query.metric, first, end)
             except ServiceError as exc:
                 LOG.info("Trend backfill unavailable for %s: %s", cell, exc.message)
 
@@ -367,6 +391,29 @@ class WeatherService:
             "is_live": False, "is_stale": False, "data_status": "historical",
         }
 
+    async def _read_samples(self, cell: str, metric: str, start: datetime, end: datetime):
+        """Read stored history for a trend. A storage failure becomes a clear 503, not a crash."""
+        try:
+            points, updated, sources, _earliest = await asyncio.to_thread(
+                self.store.samples, cell, metric, start, end)
+        except Exception as exc:
+            LOG.warning("Could not read trend history for %s: %s", cell, type(exc).__name__)
+            raise ServiceError(503, "Trend history is temporarily unavailable") from exc
+        return points, updated, sources
+
+    @staticmethod
+    def _has_gap(points: list, first: datetime, end: datetime, step: timedelta) -> bool:
+        """True if any bucket that has fully ended (before ``end``) has no stored sample.
+
+        The bucket for the current hour/day is skipped: it may simply not be fetched yet.
+        """
+        cursor = first
+        while cursor + step <= end:
+            if not any(cursor <= at < cursor + step for at, _value in points):
+                return True
+            cursor += step
+        return False
+
     # ------------------------------------------------------------------ FR4 / FR5
 
     async def guidance(self, query) -> dict:
@@ -381,11 +428,17 @@ class WeatherService:
         inputs: list[dict] = []
         conditions: dict | None = None
         aqhi_value = None
-        try:
-            entry, mode = await self.bundle("weather", query.latitude, query.longitude)
-        except ServiceError:
-            entry = None
-        if entry is not None and travel_at - now <= CURRENT_WINDOW:
+        use_current = travel_at - now <= CURRENT_WINDOW
+        if use_current:
+            # Ask for weather and air quality at the same time. Asking one after the other
+            # could wait for two provider timeouts (2 x 1.5 s) and break the 2000 ms target (QR1).
+            entry, air = await asyncio.gather(
+                self._try_bundle("weather", query.latitude, query.longitude),
+                self._try_bundle("air", query.latitude, query.longitude))
+        else:
+            entry = await self._try_bundle("weather", query.latitude, query.longitude)
+            air = None
+        if entry is not None and use_current:
             current = entry.bundle["current"]
             observed = parse(current["observed_at"])
             stale = now - observed > FRESH["weather"]
@@ -393,15 +446,12 @@ class WeatherService:
             if not stale:
                 conditions = {**current, "condition_code": analytics.condition_from_wmo(
                     current.get("weather_code"), current.get("wind_speed_m_s"))}
-            try:
-                air, _ = await self.bundle("air", query.latitude, query.longitude)
+            if air is not None:  # air quality is supplementary, never essential
                 air_observed = parse(air.bundle["current"]["observed_at"])
                 air_stale = now - air_observed > FRESH["air"]
                 inputs.append({"dataset": "air_quality", "reference_at": air_observed, "is_stale": air_stale})
                 if not air_stale:
                     aqhi_value = analytics.aqhi_from_hourly(air.hourly, air_observed)
-            except ServiceError:
-                pass  # air quality is supplementary, never essential
         elif entry is not None:
             issued = parse(entry.bundle.get("source_updated_at")) or entry.retrieved_at
             stale = now - issued > FRESH["forecast"]
@@ -423,6 +473,14 @@ class WeatherService:
         hazards = analytics.assess(conditions, aqhi_value)
         return {**base, "assessment_status": "assessed", "risk_level": analytics.risk_level(hazards),
                 "hazards": hazards, "recommendations": analytics.recommendations(hazards)}
+
+    async def _try_bundle(self, kind: str, latitude: float, longitude: float) -> Entry | None:
+        """Like bundle(), but returns None instead of raising when no data can be served."""
+        try:
+            entry, _mode = await self.bundle(kind, latitude, longitude)
+            return entry
+        except ServiceError:
+            return None
 
     # ------------------------------------------------------------------ readiness
 

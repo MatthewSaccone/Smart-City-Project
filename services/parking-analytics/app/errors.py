@@ -14,7 +14,7 @@ from app.models import utc_now
 
 logger = logging.getLogger("parking")
 CODES = {400: "BAD_REQUEST", 401: "AUTHENTICATION_REQUIRED", 403: "FORBIDDEN",
-         404: "NOT_FOUND", 409: "RESOURCE_CONFLICT", 422: "VALIDATION_FAILED",
+         404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 409: "RESOURCE_CONFLICT", 422: "VALIDATION_FAILED",
          429: "RATE_LIMITED", 500: "INTERNAL_ERROR", 502: "UPSTREAM_FAILURE",
          503: "SERVICE_UNAVAILABLE", 504: "UPSTREAM_TIMEOUT"}
 
@@ -28,7 +28,24 @@ def error_response(request, status, message, details=None, headers=None):
     }}, headers={**(headers or {}), "X-Request-ID": request_id})
 
 
+class RedactLocationQueries(logging.Filter):
+    """Do not put submitted addresses in HTTPX or uvicorn access logs."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            args = list(record.args)
+            index = 1 if record.name == "httpx" else 2
+            if len(args) > index:
+                path = str(args[index])
+                if "?" in path and (record.name == "httpx" or path.startswith("/v1/parking/locations?")):
+                    args[index] = path.split("?", 1)[0] + "?<query-redacted>"
+                    record.args = tuple(args)
+        return True
+
+
 def install_errors(app):
+    logging.getLogger("httpx").addFilter(RedactLocationQueries())
+    logging.getLogger("uvicorn.access").addFilter(RedactLocationQueries())
     @app.middleware("http")
     async def correlate(request: Request, call_next):
         incoming = request.headers.get("X-Request-ID", "")

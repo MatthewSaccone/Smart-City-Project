@@ -225,3 +225,34 @@ def test_guidance_insufficient_data_when_observation_stale_or_missing(client, pr
 def test_health_and_ready(client):
     assert client.get("/health").json() == {"service": "weather-analytics", "status": "healthy"}
     assert client.get("/ready").json() == {"service": "weather-analytics", "status": "ready"}
+
+
+# ------------------------------------------------------------------ sign-in errors use the platform codes
+
+def test_sign_in_failures_use_standard_error_codes(client, identity):
+    no_token = client.get("/v1/weather/current", params=POINT, headers={"Authorization": ""})
+    assert no_token.status_code == 401
+    assert no_token.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
+    assert no_token.headers["X-Request-ID"] == no_token.json()["error"]["request_id"]
+    bad_token = client.get("/v1/weather/current", params=POINT, headers={"Authorization": "Bearer nonsense"})
+    assert bad_token.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
+    no_role = client.get("/v1/weather/current", params=POINT,
+                         headers={"Authorization": "Bearer " + identity.token(roles=[])})
+    assert no_role.status_code == 403 and no_role.json()["error"]["code"] == "FORBIDDEN"
+
+
+# ------------------------------------------------------------------ trend history gaps are refilled
+
+def test_trend_gap_left_by_downtime_is_backfilled(client, provider, clock):
+    # The service ran 10 days ago, was then off for days, and has only just fetched again.
+    clock.now = NOW - timedelta(days=10)
+    get(client, "/v1/weather/current")
+    clock.now = NOW
+    get(client, "/v1/weather/current")
+    calls = provider.calls["weather"]
+    body = trend(client, "temperature_c", 24 * 6, 24 * 5).json()
+    assert provider.calls["weather"] == calls + 1          # asked the provider for the missing days
+    assert body["coverage_status"] == "complete"
+    assert all(item["sample_count"] >= 1 for item in body["items"])
+    trend(client, "temperature_c", 24 * 6, 24 * 5)
+    assert provider.calls["weather"] == calls + 1          # no gap any more, so no further calls
