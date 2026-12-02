@@ -96,3 +96,13 @@ def test_timeouts_and_connection_errors_are_classified():
         run(provider_for(timeout).weather(43, -81, now=NOW))
     with pytest.raises(ProviderUnavailable):
         run(provider_for(refused).weather(43, -81, now=NOW))
+
+
+def test_micro_sign_and_greek_mu_are_both_accepted_for_ug_m3():
+    # "µg/m³" can arrive with the micro sign (U+00B5) or Greek mu (U+03BC); both mean the same unit.
+    micro_sign = {**AIR, "current_units": {"pm2_5": "µg/m³", "ozone": "µg/m³"}}
+    bundle = run(provider_for(lambda request: httpx.Response(200, json=micro_sign)).air_quality(43, -81, now=NOW))
+    assert bundle["current"]["pm2_5"] == 12.5
+    wrong_unit = {**AIR, "current_units": {"pm2_5": "ppm"}}
+    with pytest.raises(ProviderInvalid):
+        run(provider_for(lambda request: httpx.Response(200, json=wrong_unit)).air_quality(43, -81, now=NOW))
