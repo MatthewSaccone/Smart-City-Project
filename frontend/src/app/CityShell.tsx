@@ -95,7 +95,7 @@ function DashboardShell({ children }: { children: ReactNode }) {
     try { sessionStorage.setItem("city-place", JSON.stringify(item)); } catch { /* Storage can be disabled. */ }
   }
   return <LocationContext.Provider value={{ place }}><div className="city-app">
-    <header className="city-header"><Link href="/" className="city-brand">Smart City<span>London, Ontario</span></Link>
+    <header className="city-header"><Link href="/" className="city-brand">Smart City<span>Ontario, Canada</span></Link>
       <nav aria-label="Authentication">{signedIn === true ? <form method="post" action="/api/auth/logout"><button type="submit">Sign out of dashboard</button></form> : signedIn === false ? <><Link href="/sign-in">Sign in</Link><Link className="sc-nav-register" href="/sign-up">Create account</Link></> : <span>Checking session…</span>}</nav>
     </header>
     <div className="city-workspace"><MapView place={place} />
@@ -109,8 +109,8 @@ function DashboardShell({ children }: { children: ReactNode }) {
           <ul className="city-services">{catalogue?.map(service => <li key={service.id}>
             <Link href={service.url} onClick={event => {
               if (!place) { event.preventDefault(); setNotice("Please search for and select a valid address first."); }
-            }}><span>{service.name}</span><span className="city-badge is-available">{service.count} available</span></Link>
-          </li>)}</ul><p className="city-muted">Live registry updates; refresh fallback every 15 seconds.</p></>}
+            }}><span>{service.name}</span><span className="city-badge is-available">{service.count > 0 ? "Available" : "Unavailable"}</span></Link>
+          </li>)}</ul><p className="city-muted">Service availability updates automatically.</p></>}
         {notice && <p role="alert" className="city-notice">{notice}</p>}
       </aside>}
       <div className="city-location"><AddressSearch onSelect={choose} />

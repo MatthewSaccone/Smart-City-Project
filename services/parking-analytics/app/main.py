@@ -5,7 +5,7 @@ import asyncio
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from shared.registry_client import RegistryClient
 from app.routes import router
@@ -93,7 +93,12 @@ def health():
 
 @app.get("/ready", response_model=ReadinessResponse, operation_id="getReadiness")
 def ready():
-    app.state.parking.require_catalog()
+    if os.getenv("CITY_PARKING_FILE"):
+        from pathlib import Path
+        if not Path(os.environ["CITY_PARKING_FILE"]).is_file():
+            raise HTTPException(503, "Real parking catalogue not imported")
+    else:
+        app.state.parking.require_catalog()
     return ReadinessResponse()
 
 
@@ -104,5 +109,8 @@ def root():
         "message": "Parking Analytics service is running",
     }
 
+
+from app.provider_routes import router as provider_router
+app.include_router(provider_router)
 
 configure_openapi(app)

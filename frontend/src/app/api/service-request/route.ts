@@ -53,6 +53,10 @@ export async function POST(request: Request) {
   }
 
   const id = form.get("serviceId");
+  const operation = form.get("operation");
+  const real = process.env.CITY_DATA_MODE === "real";
+  function nearby() {return new URLSearchParams({latitude:String(numberField("latitude")),longitude:String(numberField("longitude")),radius_m:String(numberField("radius_m"))});}
+  function routeParams() {return new URLSearchParams({start_latitude:String(numberField("start_latitude")),start_longitude:String(numberField("start_longitude")),end_latitude:String(numberField("destination_latitude")),end_longitude:String(numberField("destination_longitude"))});}
 
   function numberField(name: string): number {
     const raw = form.get(name);
@@ -74,12 +78,37 @@ export async function POST(request: Request) {
   };
 
   try {
-    if (id === "transit-analytics") {
+    if (id === "live-traffic" && real) {
+      path = `/v1/traffic/provider-route?${routeParams()}`;
+    } else if (id === "traffic-predictor" && operation === "route-forecast" && real) {
+      const time = form.get("forecast_time_utc");
+      const forecast = typeof time === "string" ? Date.parse(time) : NaN;
+      if (!Number.isFinite(forecast) || forecast <= Date.now() || forecast > Date.now()+7*86400000) throw new Error("Choose a future departure within seven days.");
+      const params = routeParams(); params.set("depart_at", new Date(forecast).toISOString());
+      path = `/v1/traffic/provider-forecast?${params}`;
+    } else if (id === "construction-incidents" && operation === "municipal" && real) {
+      path = `/v1/incidents/municipal/restrictions?${nearby()}`;
+    } else if (id === "construction-incidents" && operation === "incident-detail") {
+      const incident=form.get("incident_id");if(typeof incident!=="string"||!/^[a-fA-F0-9-]{36}$/.test(incident))throw new Error("Choose a community incident report first.");
+      path=`/v1/incidents/${encodeURIComponent(incident)}`;
+    } else if (id === "construction-incidents" && operation === "report") {
+      const kind = form.get("incident_type"), description = form.get("description"), key=form.get("idempotency_key");
+      if (typeof kind !== "string" || !["construction","accident","other_traffic"].includes(kind) || typeof description !== "string" || description.trim().length<10 || description.length>2000 || typeof key !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) throw new Error("Choose an incident type and enter a description of 10–2000 characters.");
+      path="/v1/incidents"; options={...options,method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":key},body:JSON.stringify({incident_type:kind,description:description.trim(),location:{latitude:numberField("latitude"),longitude:numberField("longitude")}})};
+    } else if (id === "weather-analytics" && (operation === "weather-forecast" || operation === "air")) {
+      const params = new URLSearchParams({latitude:String(numberField("latitude")),longitude:String(numberField("longitude"))});
+      if (operation === "weather-forecast") {const now=Date.now();params.set("start_at",new Date(now).toISOString());params.set("end_at",new Date(now+24*3600000).toISOString());params.set("limit","25");}
+      path = `/v1/${operation === "air" ? "environment/air-quality" : "weather/forecast"}?${params}`;
+    } else if (id === "parking-analytics" && real) {
+      path = `/v1/parking/mapped-facilities?${nearby()}`;
+    } else if (id === "transit-analytics" && operation === "stops") {
+      path = `/v1/transit/${real?"published/":""}stops?${nearby()}`;
+    } else if (id === "transit-analytics") {
       const stop = form.get("stop_id");
       if (typeof stop !== "string" || !stop.trim() || stop.trim().length > 128) {
         throw new Error("Enter a valid stop ID.");
       }
-      path = `/v1/transit/stops/${encodeURIComponent(stop.trim())}/arrivals`;
+      path = `/v1/transit/${real?"published/":""}stops/${encodeURIComponent(stop.trim())}/arrivals`;
     } else if (id === "traffic-predictor" && form.get("operation") === "history") {
       const params = new URLSearchParams({
         latitude: String(numberField("latitude")),
@@ -174,13 +203,15 @@ export async function POST(request: Request) {
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
+      if (response.status===401) return Response.json({message:"Your session is not accepted by this service. Sign in again and retry."},{status:401});
+      if (response.status===403) return Response.json({message:"Your account does not have permission for this action."},{status:403});
       const detail = data?.error?.message ?? data?.detail;
       return Response.json(
         {
           message:
             typeof detail === "string"
               ? detail
-              : `The service returned HTTP ${response.status}. Check the inputs or try again.`,
+              : "The service could not complete the request. Check your selections and try again.",
         },
         { status: response.status },
       );
@@ -198,9 +229,9 @@ export async function POST(request: Request) {
       ...(response.headers.get("X-Data-Mode") ? {"X-Data-Mode": response.headers.get("X-Data-Mode")!} : {}),
     }});
   } catch (error) {
-    if (error instanceof DiscoveryError) return Response.json({message: error.message}, {status:503});
+    if (error instanceof DiscoveryError) return Response.json({message: "This service is temporarily unavailable or still needs its data source configured. Please try again later."}, {status:503});
     return Response.json(
-      { message: "Could not get a response from the service. Check that it is running, then retry." },
+      { message: "This service is taking too long to respond. Please try again shortly." },
       { status: 502 },
     );
   }

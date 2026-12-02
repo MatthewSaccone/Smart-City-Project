@@ -17,7 +17,7 @@ class Station(BaseModel):
     address: str = Field(min_length=1, max_length=300)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-    available_fuel_types: list[Fuel] = Field(min_length=1, max_length=5)
+    available_fuel_types: list[Fuel] = Field(min_length=0, max_length=5)
 
 def now_utc():
     return datetime.now(timezone.utc)
@@ -80,6 +80,8 @@ class Store:
         if not isinstance(source, str) or not source.strip() or len(source) > 200:
             raise ValueError("Catalogue source is required")
         stations = [Station.model_validate(s) for s in data["stations"]]
+        if any(not s.available_fuel_types for s in stations) and source != "OpenStreetMap contributors (ODbL)":
+            raise ValueError("Catalogue fuel grades must be declared unless sourced from OpenStreetMap")
         if not stations or len({s.station_id for s in stations}) != len(stations):
             raise ValueError("Catalogue must contain unique stations")
         with self.connect() as conn:
@@ -135,7 +137,8 @@ class Store:
             row = conn.execute("SELECT fuels FROM stations WHERE station_id=?", (station,)).fetchone()
             if row is None:
                 raise KeyError(station)
-            if fuel not in json.loads(row["fuels"]):
+            fuels = json.loads(row["fuels"])
+            if fuels and fuel not in fuels:
                 raise ValueError("Fuel is not catalogued at this station")
             report_id = str(uuid4())
             conn.execute("INSERT INTO reports VALUES(?,?,?,?,?,?,?)",

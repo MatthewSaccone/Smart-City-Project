@@ -90,8 +90,16 @@ async def health():
 
 
 @app.get("/ready", response_model=ReadyResponse, operation_id="getReadiness")
-async def ready():
-    app.state.transit.context()
+def ready():
+    if os.getenv("CITY_GTFS_FILE"):
+        from shared.published_transit import open_timetable, context, utcnow
+        conn, meta = open_timetable()
+        try:
+            context(conn, meta, utcnow())
+        finally:
+            conn.close()
+    else:
+        app.state.transit.context()
     return ReadyResponse()
 
 
@@ -102,5 +110,8 @@ def root():
         "message": "Public Transit Analytics service is running",
     }
 
+
+from app.provider_routes import router as provider_router
+app.include_router(provider_router)
 
 configure_openapi(app)

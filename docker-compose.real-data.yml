@@ -1,0 +1,35 @@
+# Real-data mode: do not combine with docker-compose.offline-demo.yml.
+services:
+  frontend:
+    environment:
+      CITY_DATA_MODE: real
+  live-traffic:
+    environment:
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+  traffic-predictor:
+    environment:
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+      S2_HISTORY_CSV: ""
+      S2_HISTORY_METADATA: ""
+      S2_DEMO_DATA: "0"
+      S2_EXPERIMENTAL_PREVIEW: "0"
+  parking-analytics:
+    environment:
+      CITY_PARKING_FILE: /city-data/parking.json
+    volumes:
+      - ./data/city:/city-data:ro
+  transit-analytics:
+    environment:
+      CITY_GTFS_FILE: /city-data/transit.sqlite
+    volumes:
+      - ./data/city:/city-data:ro
+  weather-analytics:
+    environment:
+      WEATHER_PROVIDER: open_meteo
+      WEATHER_DATABASE_PATH: /app/data/weather-real.sqlite
+  gasoline-analytics:
+    environment:
+      S7_CATALOG_FILE: /city-data/gasoline.json
+      S7_DATABASE_PATH: /app/data/gasoline-real-osm.sqlite
+    volumes:
+      - ./data/city:/city-data:ro

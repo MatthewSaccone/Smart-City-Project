@@ -150,4 +150,7 @@ def root():
     }
 
 
+from app.provider_routes import router as provider_router
+app.include_router(provider_router)
+
 configure_openapi(app)

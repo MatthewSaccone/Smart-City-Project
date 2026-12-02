@@ -150,7 +150,7 @@ def ready():
         not hasattr(store, "is_ready") or store.is_ready()
     )
     prediction_ready = backend is not None and backend.is_ready()
-    if not (history_ready or prediction_ready):
+    if not (history_ready or prediction_ready or os.getenv("TOMTOM_API_KEY", "").strip()):
         raise ServiceError(503, "SERVICE_UNAVAILABLE",
                            "No historical dataset or validated prediction model is available.",
                            retryable=True)
@@ -166,5 +166,8 @@ def root():
         "message": "Traffic Predictor is running",
     }
 
+
+from app.provider_routes import router as provider_router
+app.include_router(provider_router)
 
 configure_openapi(app)

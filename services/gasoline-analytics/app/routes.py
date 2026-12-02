@@ -54,7 +54,7 @@ def snapshot(request, now, include_stale):
         fuels = json.loads(s["fuels"])
         fresh = [q for q in prices if not q["is_stale"]]
         coverage = ("unavailable" if not prices else "stale_only" if not fresh
-                    else "available" if len(fresh) == len(fuels) else "partial")
+                    else "available" if bool(fuels) and len(fresh) == len(fuels) else "partial")
         items.append({"station_id":s["station_id"],"name":s["name"],"address":s["address"],
                       "latitude":s["latitude"],"longitude":s["longitude"],"distance_m":None,
                       "available_fuel_types":fuels,"prices":prices,
@@ -69,7 +69,7 @@ def filter_sort(items, lat, lon, radius, fuel, low, high, sort, order, require_q
     result=[]
     for item in items:
         d=distance(lat,lon,item["latitude"],item["longitude"])
-        if d>radius or (fuel and fuel not in item["available_fuel_types"]):
+        if d>radius or (fuel and item["available_fuel_types"] and fuel not in item["available_fuel_types"]):
             continue
         item["distance_m"]=round(d,3)
         q=selected(item,fuel)

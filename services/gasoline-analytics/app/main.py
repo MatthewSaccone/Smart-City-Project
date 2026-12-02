@@ -1,5 +1,6 @@
 from shared.auth import configure_openapi, protect_service, JWTSettings, TokenVerifier
 import logging
+from pathlib import Path
 import os
 import re
 from uuid import uuid4
@@ -33,7 +34,11 @@ REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 async def lifespan(app: FastAPI):
     app.state.token_verifier = TokenVerifier(JWTSettings.from_env())
     app.state.store = Store(os.getenv("S7_DATABASE_PATH", "data/gasoline.sqlite"))
-    app.state.store.initialize(os.getenv("S7_CATALOG_FILE") or None)
+    catalogue = os.getenv("S7_CATALOG_FILE") or None
+    if catalogue and not Path(catalogue).is_file():
+        logging.warning("Station catalogue has not been imported yet; service will remain unavailable without an existing catalogue")
+        catalogue = None
+    app.state.store.initialize(catalogue)
     registry_client = None
 
     if REGISTRY_URL:

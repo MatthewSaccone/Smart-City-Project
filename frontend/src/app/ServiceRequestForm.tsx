@@ -1,148 +1,98 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-
+import { useRef, useState, type FormEvent } from "react";
 import { AddressSearch, useCityLocation, type Place } from "./CityShell";
-
 import ServiceResult from "./ServiceResult";
 
-type Props = {
-  serviceId: string;
-  action: string;
-  children: ReactNode;
-};
+const labels: Record<string,string> = {regular_87:"Regular (87)",midgrade_89:"Midgrade (89)",premium_91:"Premium (91)",premium_93:"Premium (93)",diesel:"Diesel"};
+const style="rounded-md border border-slate-300 p-2";
+const fuelOptions=Object.entries(labels);
+const initial: Record<string,string>={"live-traffic":"route","traffic-predictor":"history","construction-incidents":"community","parking-analytics":"parking","transit-analytics":"stops","weather-analytics":"current","gasoline-analytics":"search"};
 
-export default function ServiceRequestForm({
-  serviceId,
-  action,
-  children,
-}: Props) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const { place } = useCityLocation();
-  const [radius, setRadius] = useState(1000);
-  function fill(name: string, value: number) {
-    const field = formRef.current?.elements.namedItem(name);
-    if (field instanceof HTMLInputElement) field.value = String(value);
+type Selection={id:string;label:string;fuels?:string[]};
+export default function ServiceRequestForm({serviceId,realMode=false}:{serviceId:string;realMode?:boolean}) {
+  const {place}=useCityLocation();
+  const [operation,setOperation]=useState(realMode&&serviceId==="construction-incidents"?"municipal":realMode&&serviceId==="traffic-predictor"?"route-forecast":initial[serviceId]||"");
+  const [destination,setDestination]=useState<Place|null>(null);
+  const [selection,setSelection]=useState<Selection|null>(null);
+  const [radius,setRadius]=useState(serviceId==="gasoline-analytics"?"5000":"1000");
+  const [fuel,setFuel]=useState("regular_87");
+  const [forecast,setForecast]=useState("60");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [result,setResult]=useState<{data:unknown;operation:string;instance:string;mode:string;location:string}|null>(null);
+  const lastWrite=useRef<{body:string;key:string}|null>(null);
+  const route=serviceId==="live-traffic"||operation==="route-forecast";
+  const isForecast=operation==="route-forecast"||operation==="forecast";
+  const needsRadius=["history","municipal","community","parking","stops","search","compare"].includes(operation);
+  const isIncidentReport=serviceId==="construction-incidents"&&operation==="report";
+  const isGasReport=serviceId==="gasoline-analytics"&&operation==="report";
+  const isIncidentDetail=serviceId==="construction-incidents"&&operation==="incident-detail";
+  const isWrite=isIncidentReport||isGasReport;
+  function changeOperation(next:string){setOperation(next);setMessage("");setResult(null);}
+  function choose(row:Record<string,unknown>){
+    const id=serviceId==="transit-analytics"?row.stop_id:serviceId==="construction-incidents"?row.incident_id:row.station_id;
+    if(typeof id!=="string")return;
+    const label=typeof row.name==="string"?row.name:id;
+    const fuels=Array.isArray(row.available_fuel_types)?row.available_fuel_types.filter((v):v is string=>typeof v==="string"&&v in labels):[];
+    setSelection({id,label,fuels});
+    if(fuels.length&&!fuels.includes(fuel))setFuel(fuels[0]);
+    changeOperation(serviceId==="transit-analytics"?"arrivals":serviceId==="construction-incidents"?"incident-detail":"report");
   }
-  function destination(item: Place) {
-    fill("destination_latitude", item.latitude);
-    fill("destination_longitude", item.longitude);
-  }
-  useEffect(() => {
-    if (!place) return;
-    fill("latitude", place.latitude); fill("longitude", place.longitude);
-    fill("start_latitude", place.latitude); fill("start_longitude", place.longitude);
-    if (serviceId === "parking-analytics") {
-      const dy = radius / 111320;
-      const dx = radius / (111320 * Math.max(.01, Math.cos(place.latitude * Math.PI / 180)));
-      fill("south", Math.max(-90, place.latitude - dy)); fill("north", Math.min(90, place.latitude + dy));
-      fill("west", Math.max(-180, place.longitude - dx)); fill("east", Math.min(180, place.longitude + dx));
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();if(busy)return;setMessage("");setResult(null);
+    if(!place){setMessage("Search for and select an address on the map first.");return;}
+    if(route&&!destination){setMessage("Search for and select a destination address first.");return;}
+    if((operation==="arrivals"||isGasReport||isIncidentDetail)&&!selection){setMessage("Choose a stop or station from your nearby search results first.");return;}
+    const form=new FormData(event.currentTarget);form.set("serviceId",serviceId);form.set("operation",operation);
+    for(const [k,v] of Object.entries({latitude:place.latitude,longitude:place.longitude,start_latitude:place.latitude,start_longitude:place.longitude}))form.set(k,String(v));
+    if(destination){form.set("destination_latitude",String(destination.latitude));form.set("destination_longitude",String(destination.longitude));}
+    if(needsRadius)form.set("radius_m",radius);
+    if(serviceId==="parking-analytics"){
+      const dy=Number(radius)/111320,dx=Number(radius)/(111320*Math.max(.01,Math.cos(place.latitude*Math.PI/180)));
+      for(const [k,v] of Object.entries({south:Math.max(-90,place.latitude-dy),north:Math.min(90,place.latitude+dy),west:Math.max(-180,place.longitude-dx),east:Math.min(180,place.longitude+dx)}))form.set(k,String(v));
     }
-  }, [place, radius, serviceId]);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [result, setResult] = useState<{data: unknown; operation: string} | null>(null);
-  const [instance, setInstance] = useState("");
-  const [dataMode, setDataMode] = useState("");
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-
-    setMessage("");
-    setResult(null);
-    setInstance("");
-    setDataMode("");
-
-    const form = new FormData(event.currentTarget);
-    form.set("serviceId", serviceId);
-
-    if (serviceId === "gasoline-analytics" && form.get("operation") === "report") {
-      // Keep the same key on retries. Rotate only after successful acceptance.
-      const keyField = event.currentTarget.elements.namedItem("idempotency_key");
-      if (keyField instanceof HTMLInputElement) {
-        if (!keyField.value) keyField.value = crypto.randomUUID();
-        form.set("idempotency_key", keyField.value);
-      }
-    }
-    if (serviceId === "traffic-predictor" && form.get("operation") !== "history") {
-      const value = form.get("forecastTime");
-      const date = new Date(typeof value === "string" ? value : "");
-
-      if (!Number.isFinite(date.getTime())) {
-        setMessage("Choose a valid forecast date and time.");
-        return;
-      }
-
-      form.set("forecast_time_utc", date.toISOString());
-    }
-
+    if(isForecast){const date=forecast==="custom"?new Date(String(form.get("customTime")||"")):new Date(Date.now()+Number(forecast)*60000);if(!Number.isFinite(date.getTime())||date.getTime()<=Date.now()||date.getTime()>Date.now()+7*86400000){setMessage("Choose a future time within the next seven days.");return;}form.set("forecast_time_utc",date.toISOString());}
+    if(operation==="arrivals"&&selection)form.set("stop_id",selection.id);
+    if(isIncidentDetail&&selection)form.set("incident_id",selection.id);
+    if(serviceId==="gasoline-analytics"){if(operation!=="search")form.set("fuel_type",fuel);if(isGasReport&&selection)form.set("station_id",selection.id);}
+    if(isWrite){const body=JSON.stringify(Array.from(form.entries()));if(lastWrite.current?.body!==body)lastWrite.current={body,key:crypto.randomUUID()};form.set("idempotency_key",lastWrite.current.key);}
     setBusy(true);
-
-    try {
-      const response = await fetch("/api/service-request", {
-        method: "POST",
-        body: form,
-      });
-
-      const data = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        setMessage(
-          typeof data?.message === "string"
-            ? data.message
-            : `The request failed (HTTP ${response.status}). Please try again.`,
-        );
-        return;
-      }
-
-      if (data === null) {
-        setMessage("The server did not return a JSON result.");
-        return;
-      }
-
-      setResult({ data, operation: String(form.get("operation") || "") });
-      setInstance(response.headers.get("X-Service-Instance") || "");
-      setDataMode(response.headers.get("X-Data-Mode") || "");
-      if (form.get("operation") === "report") {
-        const keyField = formRef.current?.elements.namedItem("idempotency_key");
-        if (keyField instanceof HTMLInputElement) keyField.value = "";
-      }
-    } catch {
-      setMessage("Could not reach the dashboard server. Please try again.");
-    } finally {
-      setBusy(false);
-    }
+    try{
+      const response=await fetch("/api/service-request",{method:"POST",body:form});const data=await response.json().catch(()=>null);
+      if(!response.ok){setMessage(typeof data?.message==="string"?data.message:"This service could not complete your request. Please try again.");return;}
+      if(data===null){setMessage("The service did not return a result. Please try again.");return;}
+      setResult({data,operation,instance:response.headers.get("X-Service-Instance")||"",mode:response.headers.get("X-Data-Mode")||"",location:place.label});if(isWrite)lastWrite.current=null;
+    }catch{setMessage("The dashboard could not connect. Please try again.");}finally{setBusy(false);}
   }
-
-  return (
-    <>
-    {serviceId === "live-traffic" && <div className="city-destination"><AddressSearch id="destination-address" label="Destination address" onSelect={destination} /><p>Choose a destination to fill the fields below.</p></div>}
-    <form ref={formRef} onSubmit={submit} className="mt-6 grid gap-4 rounded-xl bg-white p-6">
-      {serviceId === "parking-analytics" && <label className="grid gap-1">Search radius (metres)
-        <input type="number" min="50" max="50000" step="50" value={radius}
-          onChange={e => setRadius(Math.min(50000, Math.max(50, Number(e.target.value) || 50)))} className="rounded-md border border-slate-300 p-2" />
-        <span className="city-muted">The selected address and radius set the search bounds below.</span>
-      </label>}
-      {children}
-
-      <button
-        type="submit"
-        disabled={busy}
-        className="rounded-md bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
-      >
-        {busy ? "Loading…" : action}
-      </button>
-
-      {message && (
-        <p role="alert" className="text-sm text-red-700">
-          {message}
-          {message.includes("Sign in") && <> <a href="/sign-in" className="underline">Sign in</a></>}
-        </p>
-      )}
-
-      {result && <ServiceResult serviceId={serviceId} operation={result.operation} data={result.data} instance={instance} dataMode={dataMode} />}
+  const choices:Record<string,[string,string][]>={
+    "traffic-predictor":[...(realMode?[["route-forecast","Plan a future drive"] as [string,string]]:[]),["history","Typical traffic patterns"],["forecast","Local traffic model prediction"]],
+    "construction-incidents":[...(realMode?[["municipal","Official Toronto road restrictions"] as [string,string]]:[]),["community","Community incident reports"],["report","Report a road incident"],...(selection?[["incident-detail","Selected community report"] as [string,string]]:[])],
+    "weather-analytics":[["current","Current weather"],["weather-forecast","Next 24 hours"],["air","Air quality"]],
+    "transit-analytics":[["stops","Find nearby stops"],...(selection?[["arrivals","Upcoming times at selected stop"] as [string,string]]:[])],
+    "gasoline-analytics":[["search","Find nearby fuel stations"],["compare","Compare reported prices"],...(selection?[["report","Report a price at selected station"] as [string,string]]:[])],
+  };
+  const title=({route:"Check traffic","route-forecast":"Estimate future travel",forecast:"Get prediction",history:"Find historical patterns",municipal:"Find road restrictions",community:"Find incident reports","incident-detail":"View incident details",parking:"Find parking",stops:"Find nearby stops",arrivals:"Check upcoming times",current:"View current weather","weather-forecast":"View forecast",air:"Check air quality",search:"Find fuel stations",compare:"Compare prices",report:isIncidentReport?"Submit incident report":"Submit price report"} as Record<string,string>)[operation];
+  return <>
+    {!place&&<p className="city-notice" role="status">Select an address using the map's address search to begin.</p>}
+    {route&&<div className="city-destination"><AddressSearch id="destination-address" label="Where are you going?" onSelect={setDestination}/>{destination?<p className="city-muted">Destination: {destination.label}</p>:<p className="city-muted">Search and select your destination.</p>}</div>}
+    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-xl bg-white p-6">
+      <fieldset disabled={busy} className="grid gap-4 min-w-0">
+      {choices[serviceId]&&<label className="grid gap-1">What would you like to do?<select className={style} value={operation} onChange={e=>changeOperation(e.target.value)}>{choices[serviceId].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>}
+      {needsRadius&&<label className="grid gap-1">Search within<select className={style} value={radius} onChange={e=>setRadius(e.target.value)}>{[["250","250 m"],["500","500 m"],["1000","1 km"],["2000","2 km"],["5000","5 km"],["10000","10 km"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>}
+      {isForecast&&<label className="grid gap-1">When are you travelling?<select className={style} value={forecast} onChange={e=>setForecast(e.target.value)}><option value="15">In 15 minutes</option><option value="30">In 30 minutes</option><option value="60">In one hour</option><option value="120">In two hours</option><option value="1440">Tomorrow, same time</option><option value="custom">Choose date and time</option></select>{forecast==="custom"&&<input className={style} type="datetime-local" name="customTime" required aria-label="Departure date and time in your device time zone"/>}<span className="city-muted">Estimates are not guaranteed travel times.</span></label>}
+      {operation==="forecast"&&<p className="city-muted">The project's statistical prediction requires a validated local model. It is separate from provider route estimates.</p>}
+      {operation==="arrivals"&&selection&&<p>Selected stop: <strong>{selection.label}</strong></p>}
+      {isGasReport&&selection&&<p>Reporting a price at <strong>{selection.label}</strong>. Only report a price you actually observed.</p>}
+      {serviceId==="gasoline-analytics"&&operation!=="search"&&<label className="grid gap-1">Fuel grade<select className={style} value={fuel} onChange={e=>setFuel(e.target.value)}>{fuelOptions.filter(([v])=>!isGasReport||!selection?.fuels?.length||selection.fuels.includes(v)).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>}
+      {isGasReport&&<label className="grid gap-1">Observed price (CAD per litre)<input className={style} name="price_per_litre" type="number" min="0.001" max="20" step="0.001" placeholder="1.499" required/></label>}
+      {isIncidentReport&&<><label className="grid gap-1">What happened?<select className={style} name="incident_type"><option value="construction">Construction or roadwork</option><option value="accident">Collision</option><option value="other_traffic">Other traffic disruption</option></select></label><label className="grid gap-1">Describe the issue<textarea className={style} name="description" minLength={10} maxLength={2000} placeholder="Describe the obstruction and nearby street. Do not include personal details." required rows={3}/></label><p className="city-muted">This submits an unverified community report, not an emergency alert. For an emergency, call 911.</p></>}
+      {serviceId==="parking-analytics"&&realMode&&<p className="city-muted">Find mapped parking locations. Verify public access at the facility. Live space availability and exact prices may not be available.</p>}
+      {serviceId==="transit-analytics"&&<p className="city-muted">Select a nearby stop to see the published timetable. Scheduled times are not live vehicle predictions.</p>}
+      <button type="submit" disabled={busy||!place} className="rounded-md bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{busy?"Working…":title}</button>
+      </fieldset>
+      {message&&<p role="alert" className="text-sm text-red-700">{message}{message.includes("Sign in")&&<> <a className="underline" href="/sign-in">Sign in</a></>}</p>}
+      {result&&<><p className="text-xs text-slate-600">Results for {result.location}</p><ServiceResult serviceId={serviceId} operation={result.operation} data={result.data} instance={result.instance} dataMode={result.mode} onChoose={(serviceId==="transit-analytics"&&result.operation==="stops")||(serviceId==="gasoline-analytics"&&result.operation==="search")||(serviceId==="construction-incidents"&&result.operation==="community")?choose:undefined}/></>}
     </form>
-    </>
-  );
+  </>;
 }
