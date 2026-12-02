@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Smart City | London",
+  title: "Smart City",
   description: "City services, maps and local insights",
 };
 

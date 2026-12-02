@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
-export type Place = { label: string; latitude: number; longitude: number };
+export type Place = { label: string; latitude: number; longitude: number; countryCode?: string };
 const LocationContext = createContext<{ place: Place | null }>({ place: null });
 export const useCityLocation = () => useContext(LocationContext);
 type Service = {id:string; name:string; description:string; url:string; count:number};
@@ -23,7 +23,7 @@ export function AddressSearch({ onSelect, label = "Enter your address", id = "ci
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Address search is unavailable.");
       setItems(data.items);
-      if (!data.items.length) setMessage("No matching address. Try adding the city and province.");
+      if (!data.items.length) setMessage("No matching address. Try adding the city and country.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Address search failed."); }
     finally { setBusy(false); }
   }
@@ -31,7 +31,7 @@ export function AddressSearch({ onSelect, label = "Enter your address", id = "ci
     <form onSubmit={search} className="city-address-form">
       <label htmlFor={id}>{label}</label>
       <div><input id={id} value={query} onChange={e => setQuery(e.target.value)} minLength={3} maxLength={200}
-        placeholder="e.g. 300 Dufferin Avenue, London, Ontario" required autoComplete="street-address" />
+        placeholder="Enter a street, city and country" required autoComplete="street-address" />
         <button disabled={busy} type="submit">{busy ? "Searching…" : "Search"}</button></div>
     </form>
     {message && <p role="alert" className="city-notice">{message}</p>}
@@ -95,7 +95,7 @@ function DashboardShell({ children }: { children: ReactNode }) {
     try { sessionStorage.setItem("city-place", JSON.stringify(item)); } catch { /* Storage can be disabled. */ }
   }
   return <LocationContext.Provider value={{ place }}><div className="city-app">
-    <header className="city-header"><Link href="/" className="city-brand">Smart City<span>Ontario, Canada</span></Link>
+    <header className="city-header"><Link href="/" className="city-brand">Smart City<span>Worldwide location search</span></Link>
       <nav aria-label="Authentication">{signedIn === true ? <form method="post" action="/api/auth/logout"><button type="submit">Sign out of dashboard</button></form> : signedIn === false ? <><Link href="/sign-in">Sign in</Link><Link className="sc-nav-register" href="/sign-up">Create account</Link></> : <span>Checking session…</span>}</nav>
     </header>
     <div className="city-workspace"><MapView place={place} />

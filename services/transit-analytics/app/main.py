@@ -84,6 +84,10 @@ async def health():
 
 @app.get("/ready", response_model=ReadyResponse, operation_id="getReadiness")
 def ready():
+    # A configured external provider does not require a local GTFS import.
+    from shared.transitland_provider import configured
+    if configured():
+        return ReadyResponse()
     if os.getenv("CITY_GTFS_FILE"):
         from shared.published_transit import open_timetable, context, utcnow
         conn, meta = open_timetable()

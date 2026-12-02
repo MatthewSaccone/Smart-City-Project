@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import ServiceRequestForm from "../../ServiceRequestForm";
 import TransitSearch from "./TransitSearch";
 
 export const metadata: Metadata = {
@@ -7,7 +10,7 @@ export const metadata: Metadata = {
   description: "Find a transit stop by name, route or destination, then check schedules and reported updates.",
 };
 
-export default function TransitPage() {
+function LegacyPage() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-8">
       <div className="mx-auto max-w-5xl space-y-6">
@@ -21,4 +24,24 @@ export default function TransitPage() {
       </div>
     </main>
   );
+}
+
+// Select the interface at request time, after Docker supplies runtime variables.
+async function RuntimePage() {
+  await connection();
+  if (process.env.CITY_DATA_MODE !== "real") return <LegacyPage />;
+  return (
+    <main className="min-h-screen bg-slate-100 p-6 text-slate-900">
+      <section className="mx-auto max-w-xl">
+        <Link href="/" className="font-semibold text-teal-700 underline">← All services</Link>
+        <h1 className="mt-5 text-3xl font-bold">Public Transit</h1>
+        <p className="mt-2 text-slate-600">Find nearby stops and check upcoming scheduled journeys.</p>
+        <ServiceRequestForm serviceId="transit-analytics" realMode={true} />
+      </section>
+    </main>
+  );
+}
+
+export default function TransitPage() {
+  return <Suspense fallback={<p>Loading service…</p>}><RuntimePage /></Suspense>;
 }

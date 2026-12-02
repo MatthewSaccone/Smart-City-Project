@@ -87,6 +87,10 @@ def health():
 
 @app.get("/ready", response_model=ReadinessResponse, operation_id="getReadiness")
 def ready():
+    # Online search does not depend on a local parking catalogue.
+    from shared.global_city_provider import configured
+    if configured():
+        return ReadinessResponse()
     if os.getenv("CITY_PARKING_FILE"):
         from pathlib import Path
         if not Path(os.environ["CITY_PARKING_FILE"]).is_file():

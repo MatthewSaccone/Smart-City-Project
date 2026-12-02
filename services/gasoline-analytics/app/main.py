@@ -99,7 +99,8 @@ def root():
 
 @app.get("/ready")
 def ready():
-    if not app.state.store.ready():
+    from shared.global_city_provider import configured
+    if not configured() and not app.state.store.ready():
         raise HTTPException(503, "Persistent station catalogue unavailable")
     if not app.state.token_verifier.check_available():
         raise HTTPException(503, "Trusted identity verification is unavailable")

@@ -1,4 +1,5 @@
 import { accessToken, frontendUrl } from "@/lib/auth";
+import { DiscoveryError, invokeDiscovered } from "@/lib/discovery.mjs";
 
 const headers = { "Cache-Control": "no-store" };
 const failure = (message: string, status: number) => Response.json({ message }, { status, headers });
@@ -43,14 +44,8 @@ export async function POST(request: Request) {
     return failure("Could not read the parking request. Check your inputs and retry.", 400);
   }
 
-  let url: URL;
-  try {
-    const base = new URL(process.env.PARKING_API_URL || "http://localhost:8084");
-    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw new Error();
-    url = new URL("/v1/parking/", base);
-  } catch {
-    return failure("The parking connection is not configured correctly. Contact the project team.", 503);
-  }
+  // Build only a relative service path; discovery supplies the actual upstream.
+  const url = new URL("/v1/parking/", "http://request-path.invalid");
 
   const allowed = new Set(["action"]);
   switch (body.action) {
@@ -112,7 +107,7 @@ export async function POST(request: Request) {
   if (Object.keys(body).some((key) => !allowed.has(key))) return failure("The parking request contains an unsupported field.", 422);
 
   try {
-    const response = await fetch(url, {
+    const { response, instanceId } = await invokeDiscovered("parking-analytics", url.pathname + url.search, { method: "GET",
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
     });
@@ -128,8 +123,9 @@ export async function POST(request: Request) {
       } });
     }
     if (!data || typeof data !== "object") return failure("Parking returned an unreadable response. Please try again.", 502);
-    return Response.json(data, { headers });
+    return Response.json(data, { headers: { ...headers, "X-Service-Instance": instanceId } });
   } catch (error) {
+    if (error instanceof DiscoveryError) return failure("No healthy parking service instance is currently available. Please retry.", 503);
     const timedOut = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
     return failure(timedOut ? "Parking took too long to respond. Please try again." : "Could not connect to parking. Check that the service is running, then retry.", timedOut ? 504 : 502);
   }

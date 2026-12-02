@@ -8,6 +8,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 from shared.auth import get_current_principal
+from shared.global_city_provider import nearby_places
+from shared.oilapi_provider import country_prices, station_prices
+from shared.regional_observations import fuel_prices
 from .storage import Fuel, now_utc, stamp, quote
 
 router = APIRouter()
@@ -91,6 +94,22 @@ def filter_sort(items, lat, lon, radius, fuel, low, high, sort, order, require_q
 
 def pagination(items, limit, offset):
     return {"limit":limit,"offset":offset,"total":len(items),"has_more":offset+limit<len(items)}
+
+@router.get("/v1/gas-stations/provider/nearby")
+def provider_stations(latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),radius_m:float=Query(gt=0,le=10000)):
+    return nearby_places('fuel',latitude,longitude,radius_m)
+
+@router.get("/v1/gas-stations/provider/prices")
+def provider_prices(latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),radius_m:float=Query(gt=0,le=10000)):
+    return fuel_prices(latitude,longitude,radius_m)
+
+@router.get("/v1/gas-prices/oilapi/country")
+def oilapi_country(country: str=Query(min_length=2,max_length=2)):
+    return country_prices(country)
+
+@router.get("/v1/gas-prices/oilapi/stations")
+def oilapi_stations(latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),radius_m:float=Query(gt=0,le=10000)):
+    return station_prices(latitude,longitude,radius_m)
 
 @router.get("/v1/gas-stations")
 def stations(request:Request, latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),

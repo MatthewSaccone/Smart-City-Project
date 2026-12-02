@@ -1,4 +1,5 @@
 import { accessToken, frontendUrl } from "@/lib/auth";
+import { DiscoveryError, invokeDiscovered } from "@/lib/discovery.mjs";
 
 const headers = { "Cache-Control": "no-store" };
 const failure = (message: string, status: number) => Response.json({ message }, { status, headers });
@@ -33,13 +34,8 @@ export async function POST(request: Request) {
     body = parsed as Record<string, unknown>;
   } catch { return failure("Could not read the transit request. Please check your inputs and retry.", 400); }
 
-  let url: URL;
-  try {
-    const base = new URL(process.env.TRANSIT_API_URL || "http://127.0.0.1:8086");
-    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash || base.pathname !== "/") throw new Error();
-    url = new URL("/v1/transit/", base);
-  } catch { return failure("The transit connection is not configured correctly. Contact the project team.", 503); }
-
+  // Build only a relative service path; discovery supplies the actual upstream.
+  const url = new URL("/v1/transit/", "http://request-path.invalid");
   const allowed = new Set(["action"]);
   if (body.action !== "locations") allowed.add("offset");
   const offset = body.offset ?? 0;
@@ -55,6 +51,7 @@ export async function POST(request: Request) {
     url.searchParams.set(key, body[key]);
     return true;
   }
+
   switch (body.action) {
     case "stopNames":
     case "routeNames":
@@ -124,7 +121,7 @@ export async function POST(request: Request) {
   if (Object.keys(body).some((key) => !allowed.has(key))) return failure("The transit request contains an unsupported field.", 422);
 
   try {
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    const { response, instanceId } = await invokeDiscovered("transit-analytics", url.pathname + url.search, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
@@ -137,8 +134,9 @@ export async function POST(request: Request) {
       } });
     }
     if (!data || typeof data !== "object") return failure("Transit returned an unreadable response. Please retry.", 502);
-    return Response.json(data, { headers });
+    return Response.json(data, { headers: { ...headers, "X-Service-Instance": instanceId } });
   } catch (error) {
+    if (error instanceof DiscoveryError) return failure("No healthy transit service instance is currently available. Please retry.", 503);
     const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
     return failure(timeout ? "Transit took too long to respond. Please retry." : "Could not connect to transit. Check that the service is running, then retry.", timeout ? 504 : 502);
   }

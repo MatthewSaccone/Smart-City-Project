@@ -86,6 +86,8 @@ export async function POST(request: Request) {
       if (!Number.isFinite(forecast) || forecast <= Date.now() || forecast > Date.now()+7*86400000) throw new Error("Choose a future departure within seven days.");
       const params = routeParams(); params.set("depart_at", new Date(forecast).toISOString());
       path = `/v1/traffic/provider-forecast?${params}`;
+    } else if (id === "construction-incidents" && operation === "provider-incidents" && real) {
+      path = `/v1/incidents/provider/current?${nearby()}`;
     } else if (id === "construction-incidents" && operation === "municipal" && real) {
       path = `/v1/incidents/municipal/restrictions?${nearby()}`;
     } else if (id === "construction-incidents" && operation === "incident-detail") {
@@ -99,8 +101,10 @@ export async function POST(request: Request) {
       const params = new URLSearchParams({latitude:String(numberField("latitude")),longitude:String(numberField("longitude"))});
       if (operation === "weather-forecast") {const now=Date.now();params.set("start_at",new Date(now).toISOString());params.set("end_at",new Date(now+24*3600000).toISOString());params.set("limit","25");}
       path = `/v1/${operation === "air" ? "environment/air-quality" : "weather/forecast"}?${params}`;
+    } else if (id === "parking-analytics" && operation === "live-occupancy" && real) {
+      path = `/v1/parking/provider/occupancy?${nearby()}`;
     } else if (id === "parking-analytics" && real) {
-      path = `/v1/parking/mapped-facilities?${nearby()}`;
+      path = `/v1/parking/${operation === "local-parking" ? "mapped-facilities" : "provider/nearby"}?${nearby()}`;
     } else if (id === "transit-analytics" && operation === "stops") {
       path = `/v1/transit/${real?"published/":""}stops?${nearby()}`;
     } else if (id === "transit-analytics") {
@@ -156,6 +160,16 @@ export async function POST(request: Request) {
         params.set(parameter, String(numberField(field)));
       }
       path = `${route.path}?${params}`;
+    } else if (id === "gasoline-analytics" && operation === "provider-prices" && real) {
+      path = `/v1/gas-stations/provider/prices?${nearby()}`;
+    } else if (id === "gasoline-analytics" && operation === "oil-country" && real) {
+      const country = form.get("oil_country");
+      if (typeof country !== "string" || !/^[A-Za-z]{2}$/.test(country)) throw new Error("Choose a two-letter country code.");
+      path = `/v1/gas-prices/oilapi/country?${new URLSearchParams({country})}`;
+    } else if (id === "gasoline-analytics" && operation === "oil-stations" && real) {
+      path = `/v1/gas-prices/oilapi/stations?${nearby()}`;
+    } else if (id === "gasoline-analytics" && operation === "provider-search" && real) {
+      path = `/v1/gas-stations/provider/nearby?${nearby()}`;
     } else if (id === "gasoline-analytics" && form.get("operation") === "report") {
       const station = form.get("station_id");
       const fuel = form.get("fuel_type");

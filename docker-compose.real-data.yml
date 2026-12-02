@@ -13,13 +13,18 @@ services:
       S2_HISTORY_METADATA: ""
       S2_DEMO_DATA: "0"
       S2_EXPERIMENTAL_PREVIEW: "0"
+  construction-incidents:
+    environment:
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
   parking-analytics:
     environment:
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
       CITY_PARKING_FILE: /city-data/parking.json
     volumes:
       - ./data/city:/city-data:ro
   transit-analytics:
     environment:
+      TRANSITLAND_API_KEY: ${TRANSITLAND_API_KEY:-}
       CITY_GTFS_FILE: /city-data/transit.sqlite
     volumes:
       - ./data/city:/city-data:ro
@@ -29,6 +34,9 @@ services:
       WEATHER_DATABASE_PATH: /app/data/weather-real.sqlite
   gasoline-analytics:
     environment:
+      OIL_API_KEY: ${OIL_API_KEY:-}
+      OIL_API_DAILY_LIMIT: ${OIL_API_DAILY_LIMIT:-45}
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
       S7_CATALOG_FILE: /city-data/gasoline.json
       S7_DATABASE_PATH: /app/data/gasoline-real-osm.sqlite
     volumes:
