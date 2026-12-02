@@ -1,0 +1,62 @@
+{
+  "verified_at": "2026-11-28T04:45:53.479910+00:00",
+  "public_requests": 1,
+  "query": "100 King Street W, Toronto, ON",
+  "provider": "https://photon.komoot.io/api/",
+  "status": "passed",
+  "matches": {
+    "items": [
+      {
+        "location_id": "loc_6e710224dcf69850c598bd7c",
+        "label": "First Canadian Place, 100 King Street West, Toronto, Ontario, M5X 1C7, Canada",
+        "latitude": 43.6487681,
+        "longitude": -79.3816921,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-28T04:45:54.278805Z"
+      },
+      {
+        "location_id": "loc_993456f2cd31ec26d735008d",
+        "label": "100 King Street, Toronto, Ontario, M9N 1J3, Canada",
+        "latitude": 43.70587,
+        "longitude": -79.51617,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-28T04:45:54.278805Z"
+      },
+      {
+        "location_id": "loc_8e1fe86917543120352d2590",
+        "label": "100 King Street, Toronto, Ontario, M9N 1J3, Canada",
+        "latitude": 43.7058216,
+        "longitude": -79.5159334,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-28T04:45:54.278805Z"
+      },
+      {
+        "location_id": "loc_facfb0fefb75352eb598290b",
+        "label": "Maplebridge, 100 King Street West, Toronto, Ontario, M5X 1C9, Canada",
+        "latitude": 43.6487407,
+        "longitude": -79.3819497,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-28T04:45:54.278805Z"
+      },
+      {
+        "location_id": "loc_91d006f5c487c2defa7af414",
+        "label": "Knightsbridge Foreign Exchange, 100 King Street West, Toronto, Ontario, M5X 1C7, Canada",
+        "latitude": 43.6493031,
+        "longitude": -79.3812579,
+        "match_type": "address",
+        "source": "photon_openstreetmap",
+        "resolved_at": "2026-11-28T04:45:54.278805Z"
+      }
+    ],
+    "requires_selection": true,
+    "cached": false,
+    "message": "Choose the matching location before searching for parking.",
+    "attribution": "Location data \u00a9 OpenStreetMap contributors (ODbL), geocoding by Photon/komoot"
+  },
+  "elapsed_ms": 799.435,
+  "response_note": "The selection message was subsequently corrected from parking to transit stops. Original provider points, resolution times and measured duration are retained; no extra provider request was made."
+}

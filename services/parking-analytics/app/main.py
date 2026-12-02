@@ -14,6 +14,8 @@ from app.errors import install_errors
 from app.models import HealthResponse, ReadinessResponse
 from app.service import ParkingService
 from app.ingestion import ParkingIngestion
+from app.locations import LocationSearch
+from app.location_routes import router as location_router
 
 
 logging.basicConfig(level=logging.INFO)
@@ -32,48 +34,39 @@ REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     registry_client = None
+    ingestion = None
+    locations = None
     configure_auth(app)
-    app.state.parking = ParkingService(cache_path=os.getenv("PARKING_CACHE_PATH"))
-    app.state.ingestion = ParkingIngestion(app.state.parking)
-    app.state.database = app.state.ingestion.database
-    await asyncio.to_thread(app.state.ingestion.refresh_once)
-
-    if REGISTRY_URL:
-        if not REGISTRY_API_KEY:
-            raise RuntimeError(
-                "REGISTRY_API_KEY must be configured "
-                "when REGISTRY_URL is provided"
-            )
-
-        registry_client = RegistryClient(
-            service_id=SERVICE_ID,
-            endpoint=SERVICE_ENDPOINT,
-            registry_url=REGISTRY_URL,
-            api_key=REGISTRY_API_KEY,
-            heartbeat_interval=5.0,
-            metadata={
-                "environment": os.getenv(
-                    "APP_ENV",
-                    "development",
-                ),
-            },
-        )
-
-        await registry_client.start()
-
-    app.state.registry_client = registry_client
-
-    app.state.ingestion.start()
-
     try:
+        if REGISTRY_URL and not REGISTRY_API_KEY:
+            raise RuntimeError("REGISTRY_API_KEY must be configured when REGISTRY_URL is provided")
+        locations = LocationSearch()
+        app.state.locations = locations
+        app.state.parking = ParkingService(cache_path=os.getenv("PARKING_CACHE_PATH"))
+        ingestion = ParkingIngestion(app.state.parking)
+        app.state.ingestion = ingestion
+        app.state.database = ingestion.database
+        await asyncio.to_thread(ingestion.refresh_once)
+        if REGISTRY_URL:
+            registry_client = RegistryClient(service_id=SERVICE_ID, endpoint=SERVICE_ENDPOINT,
+                registry_url=REGISTRY_URL, api_key=REGISTRY_API_KEY, heartbeat_interval=5.0,
+                metadata={"environment": os.getenv("APP_ENV", "development")})
+            await registry_client.start()
+        app.state.registry_client = registry_client
+        ingestion.start()
         yield
 
     finally:
         try:
-            await asyncio.to_thread(app.state.ingestion.close)
+            if locations is not None:
+                await locations.close()
         finally:
-            if registry_client is not None:
-                await registry_client.stop()
+            try:
+                if ingestion is not None:
+                    await asyncio.to_thread(ingestion.close)
+            finally:
+                if registry_client is not None:
+                    await registry_client.stop()
 
 
 app = FastAPI(dependencies=[protect_service("s4")],
@@ -83,6 +76,7 @@ app = FastAPI(dependencies=[protect_service("s4")],
 )
 
 app.include_router(router)
+app.include_router(location_router)
 install_errors(app)
 
 

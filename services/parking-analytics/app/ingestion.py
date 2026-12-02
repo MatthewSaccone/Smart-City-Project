@@ -8,7 +8,7 @@ import math
 import os
 from pathlib import Path
 import random
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 
 from pydantic import Field
@@ -74,6 +74,7 @@ class ParkingIngestion:
         self.revisions, self.last_success = {}, {}
         self.updates = self.notifications = self.rejected = self.failures = 0
         self.connected = False
+        self.install_lock, self.pending = Lock(), {}
         self.retry_seconds = self.settings.interval
         self.stop_event, self.thread = Event(), None
         try:
@@ -89,12 +90,20 @@ class ParkingIngestion:
                     LOG.warning("S4 retained %s unavailable: %s", stream, type(exc).__name__)
 
     def install(self, stream, stored, *, persist=True, available=True):
+        with self.install_lock:
+            self._install(stream, stored, persist=persist, available=available)
+
+    def _install(self, stream, stored, *, persist=True, available=True):
         feed = validate_feed(stream, stored.payload)
         if stored.received_at > self.service.clock():
             raise ValueError("Future S4 receipt timestamp")
         fingerprint = revision(feed)
         with self.service.lock:
             changed = self.revisions.get(stream) != fingerprint
+            # The catalog may have invalidated an unchanged occupancy revision.
+            if stream == "occupancy":
+                self.service._validate_feed(feed)
+                changed = changed or self.service.snapshot is None
             if changed:
                 if stream == "catalog":
                     if feed.source_updated_at and feed.source_updated_at > self.service.clock():
@@ -116,20 +125,15 @@ class ParkingIngestion:
                     if any(item.source_updated_at and item.source_updated_at > self.service.clock()
                            for item in feed.facilities.values()):
                         raise ValueError("Future tariff update")
-                    self.service.prices = {facility_id: PricingDetails(**item.model_dump(),
+                    self.service.prices = {facility_id: (PricingDetails(**item.model_dump(),
                         source=feed.source, service_updated_at=stored.received_at,
                         data_status="simulated" if feed.simulated else "live", is_live=not feed.simulated)
+                        if item.rates or item.additional_fees else PricingDetails())
                         for facility_id, item in feed.facilities.items()}
                 else:
-                    self.service._validate_feed(feed)
                     self.service.snapshot = CachedSnapshot(**feed.model_dump(), service_updated_at=stored.received_at)
                 self.revisions[stream] = fingerprint
                 self.updates += 1
-                if persist:
-                    try:
-                        self.service.cache.write_stream(self.namespace, stream, feed.model_dump(mode="json"), stored.received_at)
-                    except Exception as exc:
-                        LOG.warning("S4 stream persistence unavailable: %s", type(exc).__name__)
             self.sources[stream] = available
             if available:
                 self.last_success[stream] = self.service.clock()
@@ -137,6 +141,17 @@ class ParkingIngestion:
                 self.service.feed_available = available
             elif stream == "pricing":
                 self.service.pricing_available = available
+        # Disk contention must not block the in-memory lock used by API reads.
+        if changed and persist:
+            self.pending[stream] = stored
+        if persist and stream in self.pending:
+            retained = self.pending[stream]
+            try:
+                self.service.cache.write_stream(self.namespace, stream, retained.payload, retained.received_at)
+            except Exception as exc:
+                LOG.warning("S4 stream persistence unavailable: %s", type(exc).__name__)
+            else:
+                self.pending.pop(stream, None)
 
     def unavailable(self, stream):
         with self.service.lock:

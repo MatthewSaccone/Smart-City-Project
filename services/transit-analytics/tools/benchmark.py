@@ -50,7 +50,7 @@ def summarize(samples):
             "p95_ms": round(values[math.ceil(.95*len(values))-1], 3), "max_ms": round(max(values), 3)} if values else None
 
 
-async def measure(base_url, *, rounds=3, token=None):
+async def measure(base_url, *, rounds=3, token=None, refresh_seconds=None):
     if urlsplit(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("Load testing is restricted to an operator-owned loopback test instance")
     if token is None:
@@ -62,7 +62,8 @@ async def measure(base_url, *, rounds=3, token=None):
             "client_packages": {name: package_version(name) for name in ("httpx", "httpcore", "anyio", "sniffio")}},
         "conditions": {"concurrency": 50, "rounds": rounds, "baseline_requests": 20, "http_timeout_seconds": 5,
             "workers": 1, "dataset": "169 simulated daily trips, 4 stops, 3 routes, historical simulated updates",
-            "external_apis_used": False, "warmup_requests": 6, "persistent_connections": True},
+            "external_apis_used": False, "warmup_requests": 6, "persistent_connections": True,
+            "refresh_seconds": refresh_seconds},
         "production_scalability_verified": False}
     async with httpx.AsyncClient(base_url=base_url, timeout=5, trust_env=False, headers={"Authorization": "Bearer " + token},
             limits=httpx.Limits(max_connections=50, max_keepalive_connections=50)) as client:
@@ -147,7 +148,7 @@ async def local_server():
 
 
 @asynccontextmanager
-async def local_server_with_identity(identity):
+async def local_server_with_identity(identity, *, environment=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -155,6 +156,8 @@ async def local_server_with_identity(identity):
     env.update({"PYTHONPATH": os.pathsep.join((str(SERVICE), str(SERVICE.parent))), "REGISTRY_URL": "", **identity.environment()})
     with tempfile.TemporaryDirectory(prefix="scms-s6-http-") as folder:
         env["TRANSIT_DATABASE_PATH"] = str(Path(folder) / "transit.sqlite")
+        if environment:
+            env.update(environment)
         log_path = Path(folder) / "server.log"
         with log_path.open("w", encoding="utf-8") as log:
             process = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
@@ -190,7 +193,7 @@ async def local_server_with_identity(identity):
 async def main(args):
     if args.spawn_local:
         async with local_server() as (url, token):
-            report = await measure(url, rounds=args.rounds, token=token)
+            report = await measure(url, rounds=args.rounds, token=token, refresh_seconds=5)
     else:
         report = await measure(args.base_url, rounds=args.rounds)
     encoded = json.dumps(report, indent=2)

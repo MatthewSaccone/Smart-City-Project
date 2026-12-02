@@ -1,0 +1,86 @@
+{
+  "verified_at": "2026-11-26T00:33:25.556938+00:00",
+  "production_verified": false,
+  "identity": "ephemeral real RSA/JWKS with the shared Authentik claim/access rules; not a live Authentik deployment",
+  "geocoding": "isolated HTTP fixture; no public-provider test load",
+  "parking_data": "simulated",
+  "address_selection_nearby_details_empty_results_health_status": "passed",
+  "known_location_and_parking_continue_during_geocoder_outage": "passed",
+  "cached_nearby_wave": {
+    "requests": 25,
+    "successes": 25,
+    "wave_elapsed_ms": 241.997,
+    "public_provider_calls": 0
+  },
+  "performance": {
+    "measured_at": "2026-11-26T00:33:37.393275Z",
+    "environment": {
+      "client_python": "3.11.9",
+      "client_os": "Windows-10-10.0.26200-SP0",
+      "logical_cpus": 20
+    },
+    "conditions": {
+      "source": "simulated inputs",
+      "facilities": 3,
+      "observations_per_estimate": 1000,
+      "concurrent_estimators": 25,
+      "concurrent_readers": 5,
+      "rounds": 3,
+      "warmup_rounds": 3,
+      "serial_requests_per_read_operation": 10,
+      "estimator_deadline_ms": null
+    },
+    "sequential_reads": {
+      "populated_search": {
+        "requests": 10,
+        "p50_ms": 10.017,
+        "p95_ms": 11.276,
+        "max_ms": 11.276
+      },
+      "empty_search": {
+        "requests": 10,
+        "p50_ms": 10.355,
+        "p95_ms": 12.759,
+        "max_ms": 12.759
+      },
+      "facility_detail": {
+        "requests": 10,
+        "p50_ms": 9.462,
+        "p95_ms": 11.372,
+        "max_ms": 11.372
+      }
+    },
+    "reads_during_estimation": {
+      "populated_search": {
+        "requests": 15,
+        "p50_ms": 1038.874,
+        "p95_ms": 1095.468,
+        "max_ms": 1095.468
+      },
+      "empty_search": {
+        "requests": 15,
+        "p50_ms": 100.744,
+        "p95_ms": 428.607,
+        "max_ms": 428.607
+      },
+      "facility_detail": {
+        "requests": 15,
+        "p50_ms": 38.961,
+        "p95_ms": 57.569,
+        "max_ms": 57.569
+      }
+    },
+    "estimation": {
+      "requests": 75,
+      "p50_ms": 982.44,
+      "p95_ms": 1238.958,
+      "max_ms": 1297.024
+    },
+    "peak_in_flight_estimates": 25,
+    "reads_started_during_estimation": 30,
+    "errors": [],
+    "t040_local_pass": true,
+    "t044_local_pass": true,
+    "production_scalability_verified": false
+  }
+}

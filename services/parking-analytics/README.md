@@ -1,5 +1,8 @@
 # S4 Parking Analytics — T039–T045
 
+The [combined S4/S6 PR review](../../docs/reviews/s4-s6-pr-readiness.md) contains
+the latest-main sweep, current verification results and commands for the review worktree.
+
 Implements geographic facility search and occupancy estimates calculated from time/location
 observations. The catalog and bundled observations are **simulated**, not a live parking feed.
 The service implements the adopted [T008 S4 contract](../../docs/api/contracts/S4-Parking-Analytics.md)
@@ -8,7 +11,10 @@ independent freshness metadata, outage fallback, pagination and JWT authorizatio
 S4 now shares S2's tested Authentik verifier and implements [T010 data integration](T010.md).
 See [JWT setup](AUTHENTICATION.md), the [original task results](VERIFICATION.md), and
 [authorization/T010 integration evidence](verification-auth-t010.json) and
-[database startup/recovery evidence](verification-database.json). S1, S3, GUI and T009 remain unchanged.
+[database startup/recovery evidence](verification-database.json). Those reports are historical.
+The latest [S4 refinement review](REFINEMENT.md) covers address search, the approved
+S4-only dashboard page, current Authentik enforcement and new verification evidence.
+Other services, shared dashboard components and T009 remain unchanged.
 
 ## Run locally (PowerShell, repository root)
 
@@ -35,6 +41,37 @@ a usable catalog even when occupancy is unavailable; missing essential catalog d
 Registration is optional locally. When enabling it, set `REGISTRY_URL`, `REGISTRY_API_KEY`
 and `REGISTRY_ADVERTISED_ENDPOINT` to addresses reachable by the intended consumer.
 The existing registration, five-second heartbeat and shutdown behavior are unchanged.
+
+## Search by an address or place
+
+The dedicated dashboard at <http://localhost:3000/services/parking-analytics> accepts
+an address, street and city, landmark or supported postal code. Users select a
+location match explicitly, choose a radius, then open a facility's rates and details.
+It uses the existing Authentik sign-in and HTTP-only session cookie. In a second
+PowerShell terminal, after starting S4 and configuring the team's identity provider:
+
+```powershell
+Set-Location D:\CSprojects\Smart-City-Project-Review\frontend
+npm.cmd ci
+$env:FRONTEND_PUBLIC_URL = 'http://localhost:3000'
+$env:PARKING_API_URL = 'http://localhost:8084'
+npm.cmd run dev -- --hostname localhost --port 3000
+```
+
+For API callers, the new authenticated `GET /v1/parking/locations?query=...`
+returns possible locations; `GET /v1/parking/nearby?location_id=...&radius_m=1000`
+returns parking around the selected point. The original coordinate endpoints
+and schemas remain available. See [LOCATION-SEARCH.md](LOCATION-SEARCH.md) for
+the additive API, configuration, provider policy, privacy and fallback behavior.
+Geocoding uses free Photon/OpenStreetMap without an API key. Bundled parking data
+remains explicitly simulated and limited to a few Toronto facilities.
+
+The dashboard passes the chosen point's coordinates to nearby search, so a different
+replica can serve the next request without repeating geocoding. It can reuse the
+existing map location explicitly. Cached ID-based API requests remain supported.
+Temporary SQLite failures retain the configured path and retry aggregate/stream
+persistence on background refresh, including unchanged revisions, with original
+receipt timestamps. Persistence never holds the API's in-memory read lock.
 
 ## Run with S4's PostgreSQL database
 
@@ -72,7 +109,8 @@ degrees. It includes facility **centers** on the rectangle edges, returns 200 wi
 `items` list when nothing matches. Bounds must span at most **2 degrees per axis**.
 Missing, nonfinite, out-of-range, reversed, repeated or unsupported inputs return the adopted
 422 `error` envelope with `X-Request-ID`. Antimeridian areas must be split into two queries.
-It does not perform polygon overlap, radius search, geocoding or space reservation.
+This original endpoint does not perform polygon overlap, radius search, geocoding
+or space reservation. Address lookup and radius search use the separate operations above.
 
 The example returns `demo-central` and `demo-east`. Each result includes calculated
 occupancy; a full facility or unknown estimate is explicitly visible. Facilities are listed
@@ -133,7 +171,8 @@ reads do not call a provider. `PARKING_OCCUPANCY_MODE=unavailable` simulates a s
 `fixture` is the default. `file` plus `PARKING_OCCUPANCY_FILE` accepts only internal,
 explicitly simulated aggregate files; it cannot certify a live feed. Production providers
 remain unselected. A provider adapter must supply bounded validated aggregates and finite
-I/O deadlines; no external provider is queried by this demonstration.
+I/O deadlines; this demonstration does not query an external parking-data provider.
+User-submitted address lookup separately calls the documented geocoding provider.
 
 ## T041: calculate occupancy from observations
 
@@ -206,7 +245,9 @@ both services use a top-level Python package named `app`:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -c services/parking-analytics/pytest.ini services/parking-analytics/tests -q
 .\.venv\Scripts\python.exe services/parking-analytics/tools/benchmark.py --spawn-local
-.\.venv\Scripts\python.exe services/parking-analytics/tools/verify_compose.py
+.\.venv\Scripts\python.exe services/parking-analytics/tools/verify_refinement.py --output services/parking-analytics/refinement-http.json
+.\.venv\Scripts\python.exe services/parking-analytics/tools/verify_refinement.py --docker --output services/parking-analytics/refinement-docker.json
+.\.venv\Scripts\python.exe services/parking-analytics/tools/verify_dashboard.py --output services/parking-analytics/refinement-dashboard.json
 ```
 
 The tests retain the original estimator cases and add T008 schema validation using a
@@ -220,11 +261,21 @@ It reports every read operation's p50/p95/max, errors and estimator timings. The
 does not prescribe a separate estimation deadline. These are bounded local tests, not
 production scalability certification or tests of all 10,000-observation workloads.
 
-`verify_compose.py` builds an isolated randomly named project from the real root Compose
-configuration, publishes random loopback ports, checks registration and heartbeats, runs
-the same benchmark plus existing PostgreSQL registry tests, restarts parking with its
-source unavailable and verifies persisted fallback. It removes only its own containers
-and volumes. It does not start S1 or other domain services.
+`verify_refinement.py --docker` builds an isolated randomly named Compose project
+using the real S4 and registry Dockerfiles plus separate PostgreSQL instances.
+It checks empty-database schema initialization, seeding, registration/heartbeats,
+the address/details workflow, the benchmark, existing registry tests, and persisted
+fallback through a database outage and S4 restart. It removes only its own containers
+and volumes. Parking and geocoding fixtures and a real RSA/JWKS test identity are
+explicitly isolated; it does not start another domain service or an Authentik server.
+
+`verify_dashboard.py` requires installed frontend dependencies and Chrome/Chromium
+(or `--browser PATH`), and uses the same isolated identity and provider fixture.
+It runs actual Next/Chrome interactions, including cookie forwarding, keyboard
+location selection, pricing, empty results, errors and a 390px viewport.
+The team's existing `verify_compose.py` and `verify_s4_integration.py` entry points
+instead verify an **already configured Authentik deployment** and gateway. They
+are preserved and do not start the isolated stack described here.
 
 For an interactive Compose demonstration, stop the standalone server on 8084, configure
 root `.env` and Authentik as described in AUTHENTICATION.md, and retain your existing
@@ -259,4 +310,7 @@ Consumers should use the agreed contract rather than the pre-contract response e
 
 ## Shared authentication
 
-See [Authentik setup and verification](../../docs/Authentik-Migration.md) before calling protected routes. Existing dated test reports are not verification of the migrated deployment.
+See [S4 Authentik configuration and verification](AUTHENTICATION.md) before calling
+protected routes. The team's previously referenced shared migration document is
+missing from main; the S4 note describes the committed implementation. Existing
+dated reports do not verify a migrated identity deployment.

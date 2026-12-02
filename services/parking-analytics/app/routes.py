@@ -7,7 +7,7 @@ from app.analytics import estimate_occupancy
 from app.auth import require_estimator, get_current_principal
 from app.models import (
     AvailabilityStatus, ErrorResponse, EstimateRequest, EstimateResponse,
-    FacilityDetailResponse, FacilityStatus, Pagination, PricingOverview, SearchItem, SearchResponse,
+    FacilityDetailResponse, FacilityStatus, SearchResponse,
 )
 from app.service import OCCUPANCY_FRESH_SECONDS, stale
 from app.ingestion import IngestionStatus
@@ -49,30 +49,10 @@ def search_facilities(
                              "availability_status", "sort_by", "sort_order", "limit", "offset"})
     if min_lat > max_lat or min_lon > max_lon or max_lat - min_lat > 2 or max_lon - min_lon > 2:
         raise HTTPException(422, "Bounds must be ordered and span at most two degrees per axis")
-    service = request.app.state.parking
-    service.require_catalog()
-    now = service.clock()
-    results = []
-    with service.lock:
-        for facility in service.facilities:
-            if not (min_lat <= facility.latitude <= max_lat and min_lon <= facility.longitude <= max_lon):
-                continue
-            detail = service.detail(facility, now)
-            if facility_status is not None and facility.facility_status != facility_status:
-                continue
-            if availability_status is not None and detail.availability_status != availability_status:
-                continue
-            price = detail.pricing
-            starting_rate = price.rates[0] if price.rates else None
-            overview = PricingOverview(**price.model_dump(exclude={"rates", "additional_fees", "tax_included"}),
-                                       starting_rate_amount=starting_rate.amount if starting_rate else None,
-                                       starting_rate_unit=starting_rate.unit if starting_rate else None)
-            results.append(SearchItem(**facility.model_dump(), availability_status=detail.availability_status,
-                                      occupancy=detail.occupancy, pricing=overview))
-        results.sort(key=lambda item: (getattr(item, sort_by), item.facility_id), reverse=sort_order == "desc")
-        total = len(results)
-        return SearchResponse(items=results[offset:offset + limit], as_of=now, facility_source=service.catalog_source,
-                              pagination=Pagination(limit=limit, offset=offset, total=total, has_more=offset + limit < total))
+    response, _ = request.app.state.parking.search(bounds=(min_lat, min_lon, max_lat, max_lon),
+        facility_status=facility_status, availability_status=availability_status, sort_by=sort_by,
+        sort_order=sort_order, limit=limit, offset=offset)
+    return response
 
 
 @router.get("/facilities/{facility_id}", response_model=FacilityDetailResponse, operation_id="getParkingFacility")
