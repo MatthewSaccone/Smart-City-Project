@@ -1,3 +1,4 @@
+"""Persist community incidents and ownership/audit state; enforce idempotency and permitted transitions."""
 
 import hashlib
 import json

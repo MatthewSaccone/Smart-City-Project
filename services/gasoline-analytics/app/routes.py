@@ -1,3 +1,5 @@
+"""Expose station catalogue searches, provider observations and authenticated price reports without mixing their provenance."""
+
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -95,6 +97,7 @@ def filter_sort(items, lat, lon, radius, fuel, low, high, sort, order, require_q
 def pagination(items, limit, offset):
     return {"limit":limit,"offset":offset,"total":len(items),"has_more":offset+limit<len(items)}
 
+# External station identifiers are not interchangeable with local catalogue IDs.
 @router.get("/v1/gas-stations/provider/nearby")
 def provider_stations(latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),radius_m:float=Query(gt=0,le=10000)):
     return nearby_places('fuel',latitude,longitude,radius_m)
@@ -103,10 +106,12 @@ def provider_stations(latitude:float=Query(ge=-90,le=90),longitude:float=Query(g
 def provider_prices(latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),radius_m:float=Query(gt=0,le=10000)):
     return fuel_prices(latitude,longitude,radius_m)
 
+# Country estimates are not individual station observations.
 @router.get("/v1/gas-prices/oilapi/country")
 def oilapi_country(country: str=Query(min_length=2,max_length=2)):
     return country_prices(country)
 
+# Preserve the provider’s timestamp and price units rather than claiming a live reading.
 @router.get("/v1/gas-prices/oilapi/stations")
 def oilapi_stations(latitude:float=Query(ge=-90,le=90),longitude:float=Query(ge=-180,le=180),radius_m:float=Query(gt=0,le=10000)):
     return station_prices(latitude,longitude,radius_m)

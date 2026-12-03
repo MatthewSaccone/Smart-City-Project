@@ -1,3 +1,4 @@
+// Complete OAuth authorization only after matching the one-time state and PKCE verifier; consume the transient cookies.
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { redirectUri, frontendUrl, cookieOptions, exchange, saveTokens, clearTokens } from "@/lib/auth";

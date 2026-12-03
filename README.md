@@ -1,182 +1,104 @@
-# Smart City Microservices Platform
+# Smart City Microservices
 
-## 1. Project Overview
+CS4471 • Group 10 • Western University
 
-The Smart City Microservices Platform is designed to help urban residents understand and navigate city conditions through a unified application.
+A unified city-services application providing traffic, road incidents, parking, weather, transit and fuel information. Seven independently deployable FastAPI services are discovered at runtime through a shared registry. Next.js provides the user interface; Authentik manages identities and access tokens.
 
-The platform brings together seven independently developed services covering traffic, incident reporting, parking, weather and air quality, public transit, and gasoline prices. A shared frontend and backend infrastructure provide access to these capabilities.
+**Start here:** [Documentation index](docs/README.md) · [Real-data setup](docs/REAL-DATA-SETUP.md) · [Authentication](docs/Authentik-Migration.md) · [CI/CD](docs/CI-CD.md)
 
-The system follows a microservices architecture in which each domain service has its own responsibilities, API contract, and implementation.
-
-## 2. Project Objectives
-
-- Provide a unified interface for accessing multiple categories of city information.
-- Separate domain capabilities into independently maintainable microservices.
-- Define consistent API contracts and service-discovery behaviour.
-- Support independent service development, testing, and deployment.
-- Evaluate the architecture against the project's functional requirements and Architectural Significant Requirements (ASRs).
-
-## 3. System Components
-
-| Component | Responsibility |
-|---|---|
-| Frontend | User-facing dashboard and interaction |
-| API Gateway / routing layer | Entry point for client requests and backend routing |
-| Service Registry | Maintains logical service and instance information for discovery |
-| S1 — Live Traffic | Current traffic conditions, congestion, and estimated delays |
-| S2 — Traffic Predictor | Historical traffic analysis and future congestion estimates |
-| S3 — Construction & Incidents | User-submitted construction and traffic incident reports |
-| S4 — Parking Analytics | Parking availability, congestion, and pricing |
-| S5 — Weather Analytics | Weather conditions and air-quality information |
-| S6 — Transit Analytics | Public-transit information and analysis |
-| S7 — Gasoline Analytics | Gasoline prices and station information |
-
-Each service has its own API contract and implementation scope. Refer to the individual service documentation for detailed behaviour.
-
-## 4. High-Level Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    U[Urban Resident] --> UI[Web Frontend]
-    UI --> GW[API Gateway / Routing Layer]
-    GW --> S1[ S1 - Live Traffic ]
-    GW --> S2[ S2 - Traffic Predictor ]
-    GW --> S3[ S3 - Construction & Incidents ]
-    GW --> S4[ S4 - Parking Analytics ]
-    GW --> S5[ S5 - Weather Analytics ]
-    GW --> S6[ S6 - Transit Analytics ]
-    GW --> S7[ S7 - Gasoline Analytics]
-    GW <--> REG[Service Registry]
+    User[User] --> UI[Next.js frontend / server-side consumer]
+    User -. authentication .-> Auth[Authentik]
+    UI -->|Find eligible instances| RP[HAProxy registry entry point]
+    RP --> R1[Registry replica 1]
+    RP --> R2[Registry replica 2]
+    R1 --> DB[(Registry PostgreSQL)]
+    R2 --> DB
+    UI -->|Invoke discovered instance| S[Seven domain microservices]
+    S -->|Publish / heartbeat / deregister| RP
+    S --> Data[(Service-owned data stores)]
+    Swagger[API docs gateway] -->|Find| RP
+    Swagger -->|Invoke| S
 ```
 
-This diagram presents the logical platform architecture. It does not represent a complete deployment topology or imply that every request must synchronously query the registry.
+Consumers discover logical services and healthy instances, then invoke the chosen instance directly over the Docker network. The registry also publishes lifecycle events for subscriptions. HAProxy routes registry requests to healthy replicas. Domain storage is separate from registry storage; shared PostgreSQL is used where configured, and local SQLite-backed services must not be replicated across hosts without a shared-state design. See [Publish/Find/Subscribe](docs/architecture/Publish-Find-Subscribe.md) and [deployment architecture](docs/architecture/Deployment-Architecture.md).
 
-For service discovery, routing, deployment, and data ownership details, see the architecture documentation.
+| Service | What it provides | Local port |
+|---|---|---:|
+| [S1 Live Traffic](services/live-traffic/README.md) | Current route estimates and location-ingestion analytics | 8081 |
+| [S2 Traffic Predictor](services/traffic-predictor/README.md) | Future routing estimates and historical analysis | 8082 |
+| [S3 Construction & Incidents](services/construction-incidents/README.md) | Provider incidents, municipal restrictions and community reports | 8083 |
+| [S4 Parking](services/parking-analytics/README.md) | Nearby facilities and available regional occupancy | 8084 |
+| [S5 Weather](services/weather-analytics/README.md) | Weather forecasts, conditions and air quality | 8085 |
+| [S6 Transit](services/transit-analytics/README.md) | Nearby stops and published departures | 8086 |
+| [S7 Gasoline](services/gasoline-analytics/README.md) | Station search, delayed prices and community price reports | 8087 |
+| [Service Registry](service-registry/README.md) | Registration, discovery, leases and events | 8090 |
+| API docs gateway | Discovered service APIs and Swagger | 8091 |
+| [Frontend](frontend/README.md) | Dashboard and authentication | 3000 |
+| Authentik | OAuth2/OIDC identity provider | 8088 |
 
-## 5. Technology Stack
+The provider-backed operations are distinct from synthetic demos and from historical statistical models. Source coverage, timestamps and missing values matter; see [provider documentation](docs/REAL-DATA-SETUP.md).
 
-| Area | Technology / Direction |
+## Run locally (Windows PowerShell)
+
+Prerequisites: Docker Desktop with Compose v2; Python 3.12 for service development (match Docker and CI); Node.js 22 for frontend development; Git. Start from the repository root. Do not replace an existing `.env` or regenerate database passwords for initialized volumes.
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Edit .env: replace required secret placeholders; configure providers as needed.
+$Real = @('-f','docker-compose.yml','-f','docker-compose.real-data.yml')
+docker compose @Real config --quiet
+```
+
+Prepare `data/city/` using [the import guide](docs/REAL-DATA-SETUP.md) and configure the provider keys. For a new installation configure the Authentik provider, groups, flow and scope mapping according to [authentication setup](docs/Authentik-Migration.md).
+
+```powershell
+docker compose @Real up -d --build
+docker compose @Real ps
+Start-Process 'http://localhost:3000'
+```
+
+For a synthetic demo instead use the base file and `docker-compose.offline-demo.yml`; never combine it with the real-data overlay. See [runbook](docs/Remaining-Implementation-Runbook.md) for additional S2 prerequisites and demo limitations. The base and real-data Compose files are deployment contracts; changes require infrastructure review. Stop services with `docker compose @Real stop`. Never delete volumes unless intentionally resetting data after backups.
+
+## Test and contribute
+
+```powershell
+npm --prefix .\frontend ci
+npm --prefix .\frontend test
+npm --prefix .\frontend run build
+```
+
+Run Python suites in separate component directories because several services use the top-level `app` package. For example:
+
+```powershell
+$Root = (Get-Location).Path
+$env:PYTHONPATH = "$Root\services;$Root"
+python -m pip install -r services/transit-analytics/requirements.txt 'pytest>=8,<9'
+Push-Location services/transit-analytics
+try { python -m pytest -q -ra tests } finally { Pop-Location }
+```
+
+The [GitHub Actions workflow](.github/workflows/ci.yml) tests all services, shared modules, registry, gateway, scaling policy and frontend. Some integration tests require a database or external infrastructure. Read skips and failures rather than treating a green run as proof of live-provider or browser behavior. Use a feature branch, open a pull request and review before merging to `main`.
+
+## Cloud deployment
+
+The existing deployment targets Google Compute Engine using Docker Compose, Caddy HTTPS and IAP SSH. GitHub Actions uses Workload Identity Federation, and only a successful trusted `main` run with `DEPLOY_ENABLED=true` can deploy. Configuration and datasets are kept on the VM. [CI/CD setup and recovery](docs/CI-CD.md) is the operational source of truth. The repository alone cannot confirm that cloud federation, the latest deployment or browser login works. Do not commit `.env`, identity keys, database backups or imported data.
+
+## Repository layout
+
+| Directory | Contents |
 |---|---|
-| Frontend | Next.js / React |
-| Backend services | Python / FastAPI |
-| S3 persistence | PostgreSQL with PostGIS |
-| Containerization | Docker |
-| Cloud platform | Google Cloud Platform |
-| Source control | Git and GitHub |
+| `frontend/` | Next.js UI and server-side auth/discovery API routes |
+| `services/` | Seven independently built services; `services/shared/` contains common Python runtime code |
+| `service-registry/` | Registry service, repositories and tests |
+| `api-docs/` | Discovered OpenAPI aggregation and request proxy |
+| `shared/` | Versioned API contract YAML (not the Python package) |
+| `scripts/` | Data import, deployment, authentication and scaling tools |
+| `infrastructure/` | Authentik scope mapping, Kubernetes design artifacts |
+| `docs/` | Architecture, contracts, operation guides and historical coursework evidence |
+| `test-results/` | Historical checked-in verification evidence, not current acceptance proof |
 
-Individual services may use additional technologies and dependencies. Refer to their respective README files and requirements files for implementation details.
-
-## 6. Repository Structure
-
-```text
-Smart-City-Microservices/
-├── README.md
-├── docs/
-│   ├── api/
-│   │   └── contracts/
-│   ├── architecture/
-│   └── Testing-*.md
-├── frontend/
-├── service-registry/
-├── services/
-│   ├── live-traffic/
-│   ├── traffic-predictor/
-│   ├── construction-incidents/
-│   ├── parking-analytics/
-│   ├── weather-analytics/
-│   ├── transit-analytics/
-│   └── gasoline-analytics/
-├── infrastructure/
-├── shared/
-└── scripts/
-```
-
-The repository also contains shared API contracts, Docker Compose configuration, and service-specific tests and configuration.
-
-## 7. Local Development
-
-Local development instructions are maintained in the individual component README files.
-
-For S3 Construction & Incident Reporting, see:
-
-- [S3 Service README](services/construction-incidents/README.md)
-
-The root Docker Compose configuration is used to configure and run the local multi-container environment. Some services may require environment variables or external provider configuration before they can start successfully.
-
-From the repository root:
-
-```powershell
-docker compose up --build
-```
-
-To validate the Compose configuration before starting containers:
-
-```powershell
-docker compose config --quiet
-```
-
-Consult the relevant service documentation for required environment variables, ports, dependencies, and service-specific commands.
-
-## 8. Documentation Index
-
-### Architecture
-
-- [System Architecture](docs/architecture/System-Achitecture.md)
-- [Service Registry](docs/architecture/Service-Registry.md)
-- [Service Data Ownership](docs/architecture/Service-Data-Ownership.md)
-- [Deployment Architecture](docs/architecture/Deployment-Architecture.md)
-- [Scaling and Routing — T009](docs/architecture/Scaling-and-Routing-T009.md)
-- [S3 Construction & Incidents Architecture](docs/architecture/implementations/S3-Construction-Incidents.md)
-
-### API Documentation
-
-- [API Standards](docs/api/API-Standards.md)
-- [Service Interfaces and API Contracts](docs/api/Service-Interface.md)
-- [S1 — Live Traffic](docs/api/contracts/S1-Live-Traffic.md)
-- [S2 — Traffic Predictor](docs/api/contracts/S2-Traffic-Predictor.md)
-- [S3 — Construction & Incidents](docs/api/contracts/S3-Construction-Incidents.md)
-- [S4 — Parking Analytics](docs/api/contracts/S4-Parking-Analytics.md)
-- [S5 — Weather & Air Quality](docs/api/contracts/S5-Weather-Air-Quality.md)
-- [S6 — Public Transit](docs/api/contracts/S6-Public-Transit.md)
-- [S7 — Gasoline Analytics](docs/api/contracts/S7-Gasoline-Analytics.md)
-
-### Testing and Validation
-
-- [Testing and Validation Overview](docs/Testing-and-Validation.md)
-- [S3 — T028–T038 Implementation and Verification](docs/Testing-T028-T038.md)
-- [T009, T039, and T041 Verification](docs/Testing-T009-T039-T041.md)
-- [T011–T020 Verification](docs/Testing-T011-T020.md)
-
-### Service Documentation
-
-- [S3 — Construction & Incidents](services/construction-incidents/README.md)
-- [Service Registry](service-registry/README.md)
-
-## 9. Implementation Status
-
-The platform is developed incrementally across its individual services and shared infrastructure.
-
-S3 Construction & Incident Reporting has implemented its core reporting functionality, including authenticated report submission, geographic retrieval, ownership-based authorization, updates, status transitions, withdrawal, and PostgreSQL/PostGIS persistence.
-
-Its available endpoint and focused validation tests have passed. Final full-suite verification, performance benchmarking, restart-persistence acceptance, and deployment-level integration checks remain outstanding.
-
-Other service and platform capabilities should be assessed using their respective implementation records and test evidence.
-
-A feature should only be described as verified when its required tests or acceptance checks have been completed and the results recorded.
-
-## Shared authentication
-
-See [Authentik setup and verification](docs/Authentik-Migration.md) before calling protected routes. Existing dated test reports are not verification of the migrated deployment.
-
-## Final discovery patch
-
-See [implementation report](docs/Final-Patch-Implementation-Report.md), [local/cloud verification runbook](docs/Final-Patch-Runbook.md), [Publish/Find/Subscribe](docs/architecture/Publish-Find-Subscribe.md), and [Dynamic Provisioning](docs/architecture/Dynamic-Provisioning.md). The updated frontend must run inside the Compose network. Previous test artifacts are historical; the final patch report distinguishes executed checks from pending Docker/GKE checks.
-
-## Remaining implementation update
-
-See [follow-up report](docs/Remaining-Implementation-Report.md) and
-[operator runbook](docs/Remaining-Implementation-Runbook.md). S7 now has a persistent
-business API, authenticated price reports and dashboard search/comparison/submission.
-S2 real forecasting still requires actual imported data and model review. The optional
-offline demo uses clearly labelled synthetic history and fuel stations, never fabricated
-live data. S1 remains the approved local/cloud replica demonstration service.
+See the [documentation index](docs/README.md) for requirements, architecture, API specifications and evidence.

@@ -1,3 +1,5 @@
+"""Expose TomTom future departure estimates independently of the historical statistical model."""
+
 from datetime import datetime
 from fastapi import APIRouter, Query
 from shared.city_data import route_estimate

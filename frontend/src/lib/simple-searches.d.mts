@@ -1,3 +1,4 @@
+// TypeScript declarations for primary and supplemental search choices.
 export const realSearches: Record<string, [string,string][]>;
 type Location = {latitude:number;longitude:number;countryCode?:string};
 export function additionalSearches(service:string, operation:string, place:Location, regional:boolean):string[];

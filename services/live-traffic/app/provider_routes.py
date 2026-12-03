@@ -1,3 +1,5 @@
+"""Expose provider-estimated traffic conditions along a route, separate from the location-ping model."""
+
 from fastapi import APIRouter, Query
 from shared.city_data import route_estimate
 router=APIRouter()

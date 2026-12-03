@@ -1,3 +1,4 @@
+// Server-side bridge for allowlisted Authentik flow stages; never log credentials or return raw provider cookies unchecked.
 import { issuerBase, frontendUrl } from '@/lib/auth';
 import { flowConfig, selectCookies, csrfCookie, providerSetCookie, allowedRequest, safeFlowRedirect, validPayload } from '@/lib/auth-flow.mjs';
 

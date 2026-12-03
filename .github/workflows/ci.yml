@@ -7,6 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
+  # Isolate tests because each service owns a top-level app package.
   backend:
     name: Backend (${{ matrix.component }})
     runs-on: ubuntu-latest
@@ -37,6 +38,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/services:${{ github.workspace }}
         run: python -m pytest -q -ra tests
+  # Use a disposable database; never connect CI tests to production storage.
   registry:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -87,6 +89,7 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: '1'
       - run: npx --no-install tsc --noEmit
+  # Only successful trusted main runs can request a production identity.
   deploy:
     name: Deploy to Toronto VM
     needs: [backend, registry, frontend]

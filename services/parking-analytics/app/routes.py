@@ -1,3 +1,5 @@
+"""Expose the parking catalogue, ingestion status and authorized occupancy-estimation operations."""
+
 from datetime import timedelta
 from typing import Literal
 

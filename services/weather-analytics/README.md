@@ -1,5 +1,12 @@
 # S5 Weather & Air Quality Analytics — T046–T053
 
+## Current real-data mode
+
+The root real-data overlay uses Open-Meteo; the offline overlay uses simulated data. Source timestamps and missing/cached values remain explicit. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 This service implements the adopted [S5 contract](../../docs/api/contracts/S5-Weather-Air-Quality.md)
 ([OpenAPI](../../shared/api-contracts/s5-weather-air-quality.openapi.yaml)). All five operations are
 read-only `GET`s. Since the team's Authentik migration they need a valid Authentik bearer token: a missing

@@ -1,3 +1,4 @@
+// Resolve submitted location queries through the server-side geocoder.
 import { frontendUrl } from "@/lib/auth";
 type Place = {label: string; latitude: number; longitude: number; countryCode?: string};
 type Feature = {geometry?: {coordinates?: number[]}; properties?: Record<string, string>};

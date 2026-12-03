@@ -1,3 +1,5 @@
+"""Initialize historical traffic analysis, forecasting, request correlation and service registration."""
+
 from shared.auth import configure_openapi, protect_service
 import logging
 import os

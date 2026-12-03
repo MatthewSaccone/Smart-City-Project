@@ -1,3 +1,4 @@
+// Provide the dashboard with service availability from the registry.
 export async function GET(request: Request) {
   try {
     const q = new URL(request.url).searchParams.get("q") || "";

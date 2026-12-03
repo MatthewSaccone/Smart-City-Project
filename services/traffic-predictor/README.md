@@ -1,5 +1,12 @@
 # S2 — Traffic Predictor (local setup)
 
+## Current real-data mode
+
+Real-data mode exposes `GET /v1/traffic/provider-forecast` for provider-estimated future trips. It does not require approving the separate historical Toronto model. The remainder of this README describes that original model and its prerequisites. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 S2 is a FastAPI service backed by its **own PostgreSQL database**. It imports the City of Toronto *Midblock Traffic Speed* dataset and offers historical traffic analysis and experimental statistical predictions.
 
 All four analytics endpoints now require a Authentik JWT, matching S3's issuer/audience

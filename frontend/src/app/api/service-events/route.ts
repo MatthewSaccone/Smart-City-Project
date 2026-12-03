@@ -1,3 +1,4 @@
+// Relay registry lifecycle events so the dashboard can update service availability.
 // Registry events carry only IDs and lifecycle metadata, never private endpoints.
 export async function GET(request: Request) {
   const registry = process.env.REGISTRY_API_URL || "http://localhost:8090";

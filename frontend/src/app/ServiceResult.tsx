@@ -1,3 +1,4 @@
+// Render normalized service results; preserve source, timestamp and unavailable-value distinctions.
 import { presentResult, type ResultField } from "../lib/service-results.mjs";
 
 function Fields({ fields }: {fields: ResultField[]}) {

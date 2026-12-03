@@ -1,3 +1,5 @@
+"""Expose nearby published stops and departures through the configured transit source."""
+
 from fastapi import APIRouter, Path, Query
 from shared.published_transit import nearby_stops, arrivals
 from shared import transitland_provider

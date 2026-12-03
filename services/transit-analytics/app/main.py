@@ -1,3 +1,5 @@
+"""Assemble transit routes, data repository, location lookup, auth and registry lifecycle."""
+
 from shared.auth import configure_openapi, protect_service, JWTSettings, TokenVerifier
 import logging
 import os
@@ -30,6 +32,7 @@ REGISTRY_URL = os.getenv("REGISTRY_URL")
 REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 
 
+# Keep the timetable/repository and lookup caches local to this instance; registration depends on readiness.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.token_verifier = TokenVerifier(JWTSettings.from_env())

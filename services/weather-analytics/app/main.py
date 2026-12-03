@@ -1,3 +1,5 @@
+"""Configure weather providers, persistence, authenticated routes and registry lifecycle."""
+
 from shared.auth import configure_openapi, protect_service, JWTSettings, TokenVerifier
 """S5 Weather & Air Quality Analytics (T046-T053)."""
 
@@ -24,6 +26,7 @@ REGISTRY_URL = os.getenv("REGISTRY_URL")
 REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 
 
+# Provider choice and cache limits come from server configuration, not from public request parameters.
 def settings_from_env() -> Settings:
     bbox = tuple(float(part) for part in os.getenv("WEATHER_COVERAGE_BBOX", "41.6,-95.2,56.9,-74.3").split(","))
     if len(bbox) != 4 or not (bbox[0] < bbox[2] and bbox[1] < bbox[3]):

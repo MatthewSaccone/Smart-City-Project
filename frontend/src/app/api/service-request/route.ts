@@ -1,3 +1,4 @@
+// Validate requested operations and route business calls to a discovered healthy instance.
 import { DiscoveryError, invokeDiscovered } from "@/lib/discovery.mjs";
 import { accessToken, frontendUrl } from "@/lib/auth";
 

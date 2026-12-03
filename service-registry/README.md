@@ -1,99 +1,28 @@
-
 # Service Registry
 
-The Service Registry provides logical discovery for backend service instances. It allows consumers to look up services by logical ID rather than hard-coding instance endpoints.
+FastAPI control-plane service for logical service discovery. Instances register their own reachable endpoint, send heartbeats, expire when their lease elapses and deregister on shutdown. Clients discover healthy instances and subscribe to lifecycle events. See [design](../docs/architecture/Service-Registry.md) and [publish/find/subscribe](../docs/architecture/Publish-Find-Subscribe.md).
 
-Detailed design, API contracts, implementation records, and acceptance evidence are maintained in [the Service Registry architecture documentation](../docs/architecture/Service-Registry.md).
+## Run and test
 
-## Responsibilities
+Use the root Compose configuration for two registry replicas (`registry-1`, `registry-2`), shared PostgreSQL and HAProxy (`service-registry`). The registry is reachable locally at http://127.0.0.1:8090; containers use `http://service-registry:8080`. The management API requires `X-Registry-API-Key`, while discovery and health are reachable on the trusted private network. Do not expose the registry directly on the public internet.
 
-- Accept authenticated instance registrations.
-- Maintain logical service and instance records.
-- Support discovery of eligible instances.
-- Track instance heartbeats and lease expiry.
-- Support multiple instances for one logical service.
-- Provide the foundation for shared persistence, replication, and failover.
-
-## Project Layout
-
-```text
-service-registry/
-├── app/
-│   ├── __init__.py
-│   ├── main.py
-│   ├── models.py
-│   └── repository.py
-├── data/
-├── tests/
-│   └── test_registry.py
-├── Dockerfile
-├── requirements.txt
-└── README.md
-```
-
-## Local Setup
-
-From the repository root, open PowerShell:
+For isolated tests in PowerShell from the repository root:
 
 ```powershell
-cd service-registry
-
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-
+Push-Location service-registry
 python -m pip install -r requirements.txt
+python -m pytest -q -ra tests
+Pop-Location
 ```
 
-## Configure the Registry API Key
+`TEST_REGISTRY_DATABASE_URL` enables PostgreSQL integration tests against a disposable test database; never point it to production. The fallback SQLite repository is for single-process local operation only; deployed replicas use `REGISTRY_DATABASE_URL` with shared PostgreSQL. See [root README](../README.md) and [CI/CD](../docs/CI-CD.md).
 
-Generate a random API key:
+| Module | Responsibility |
+|---|---|
+| `app/main.py` | API, lease sweep and event subscription |
+| `app/models.py` | Registration/discovery validation |
+| `app/repository.py` | SQLite repository |
+| `app/postgres_repository.py` | Shared PostgreSQL repository |
+| `tests/` | Lifecycle, discovery, subscription and persistence tests |
 
-```powershell
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-Set the generated key in the current PowerShell session:
-
-```powershell
-$env:REGISTRY_API_KEY = "PASTE_YOUR_GENERATED_KEY_HERE"
-```
-
-The key is required for registration, heartbeat, and deregistration operations.
-
-Do not commit the actual key or place it in source code.
-
-## Run
-
-```powershell
-uvicorn app.main:app --reload --port 8080
-```
-
-The API listens on port 8080.
-
-## API Documentation
-
-- Health: http://127.0.0.1:8080/health
-- Readiness: http://127.0.0.1:8080/ready
-- Interactive API documentation: http://127.0.0.1:8080/docs
-
-## Tests
-
-Run from the `service-registry` directory:
-
-```powershell
-python -m pytest tests -v
-```
-
-## Authentication
-
-Management endpoints require the `X-Registry-API-Key` header.
-
-Discovery and health endpoints do not currently require this key. Restrict access to the registry through the deployment network and gateway policies as appropriate.
-
-## Storage and Deployment
-
-SQLite is currently used for local development and single-process operation.
-
-Do not use independent local SQLite files as shared state across multiple deployed replicas. Production deployment requires a shared persistent store and a separately designed and tested replication and failover strategy.
-
-Never commit real secrets, populated `.env` files, credentials, or service-account keys.
+Health/readiness: `/health`, `/ready`. Logical catalogue: `/v1/services`; look up one service using `/v1/services/{service_id}`. Use [scaling tools](../scripts/scaling/README.md) to provision instances and verify failover; test one replica outage at a time. Do not delete registry volumes to deploy changes.

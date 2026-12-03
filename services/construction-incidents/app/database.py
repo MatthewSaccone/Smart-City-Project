@@ -1,3 +1,4 @@
+"""Manage the S3 PostgreSQL/PostGIS connection and database lifecycle."""
 
 import os
 

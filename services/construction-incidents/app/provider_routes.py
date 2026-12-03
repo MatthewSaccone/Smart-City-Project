@@ -1,3 +1,5 @@
+"""Expose separately attributed municipal restrictions and TomTom current incident observations."""
+
 from fastapi import APIRouter, Query
 from shared.city_data import municipal_restrictions
 from shared.global_city_provider import incidents

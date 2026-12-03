@@ -1,3 +1,4 @@
+// Support submitted-location parking search and selected-facility details.
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";

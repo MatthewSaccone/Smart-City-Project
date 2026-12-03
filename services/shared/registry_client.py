@@ -1,3 +1,5 @@
+"""Maintain per-instance registration, readiness-aware leases, heartbeats and graceful deregistration."""
+
 import asyncio
 import logging
 import os
@@ -34,6 +36,7 @@ class RegistryClient:
     - Graceful deregistration
     """
 
+    # Each process receives an instance ID so multiple replicas cannot overwrite one another’s registration.
     def __init__(
         self,
         service_id: str,

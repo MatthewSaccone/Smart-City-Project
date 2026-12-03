@@ -1,5 +1,12 @@
 # Live Traffic Analytics (S1) — T011 to T020, T089, T104
 
+## Current real-data mode
+
+Real-data mode also provides `GET /v1/traffic/provider-route` using TomTom route estimates. The historical straight-line and simulated location-ingestion paths described below are separate; they are not global live traffic observations. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 Works out road congestion and travel delays from the time and location data sent by active users. Owner: Matthew C.
 
 The location data used in demos is **simulated** by `simulate_users.py` or `simulate_feed.py`. No real user data and no external traffic provider is connected by default.

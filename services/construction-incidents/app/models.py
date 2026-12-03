@@ -1,3 +1,4 @@
+"""Define strict incident request, response, pagination and location contracts."""
 
 import math
 

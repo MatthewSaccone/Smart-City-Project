@@ -1,3 +1,5 @@
+"""Expose mapped facilities, provider nearby search and regional occupancy observations."""
+
 from fastapi import APIRouter, Query
 from shared.city_data import mapped_parking
 from shared.global_city_provider import nearby_places

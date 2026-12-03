@@ -81,7 +81,7 @@ synthetic, dated November 2026 and marked stale as appropriate; the UI displays 
 approved unexpired model.
 
 For real Toronto data, do not combine the offline demo overlay with the database overlay.
-Use the existing S2 importer and model builder; review `services/traffic-predictor/S2_README.md`.
+Use the existing S2 importer and model builder; review `services/traffic-predictor/README.md`.
 Supply the real summary and raw traffic speed CSVs and the existing S2 database password
 (URL-safe). Set the password in your local environment or `.env` securely.
 

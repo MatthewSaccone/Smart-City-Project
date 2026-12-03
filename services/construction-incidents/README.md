@@ -1,5 +1,12 @@
 # S3 — Construction & Incident Reporting
 
+## Current real-data mode
+
+The service also exposes `/v1/incidents/provider/current` and `/v1/incidents/municipal/restrictions` for external observations, separate from community reports. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 S3 is the Smart City platform's user-submitted construction and traffic incident reporting microservice. It supports creating reports, searching geographically, retrieving report details, updating report information and status, and withdrawing reports.
 
 The service is implemented using **FastAPI**, **PostgreSQL/PostGIS**, and verified **RS256 JWT authentication**.

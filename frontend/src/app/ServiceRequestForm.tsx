@@ -1,3 +1,4 @@
+// Translate user-facing search choices into the corresponding service request parameters.
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";

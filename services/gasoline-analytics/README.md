@@ -1,5 +1,12 @@
 # S7 Gasoline Price Analytics
 
+## Current real-data mode
+
+Real-data mode adds TomTom station search, regional French price observations and OilAPI delayed station/country prices. Keep OilAPI quota at or below the configured free-plan limit; local user reports and imported catalogue records remain separate. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 FastAPI service implementing geographic station search, station detail, price comparison
 and authenticated user reports. See [API contract](../../docs/api/contracts/S7-Gasoline-Analytics.md).
 

@@ -1,3 +1,4 @@
+// Own shared dashboard navigation, location selection and browser session state.
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";

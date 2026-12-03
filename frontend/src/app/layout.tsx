@@ -1,3 +1,4 @@
+// Define the shared application shell and metadata for all App Router pages.
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";

@@ -1,3 +1,4 @@
+// Forward transit requests through the server-side service consumer.
 import { accessToken, frontendUrl } from "@/lib/auth";
 import { DiscoveryError, invokeDiscovered } from "@/lib/discovery.mjs";
 

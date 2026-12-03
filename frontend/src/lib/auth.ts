@@ -1,3 +1,4 @@
+// Server-only OAuth token exchange, refresh and secure application cookie management.
 import "server-only";
 import { cookies } from "next/headers";
 import { request as httpRequest } from "node:http";

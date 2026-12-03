@@ -1,3 +1,4 @@
+// Expose the dedicated parking search page.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";

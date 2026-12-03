@@ -1,3 +1,4 @@
+// Provide the traffic predictor entry page.
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";

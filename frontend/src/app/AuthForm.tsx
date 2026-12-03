@@ -1,3 +1,4 @@
+// Render supported identity challenges locally; defer unsupported authentication stages to the trusted provider.
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';

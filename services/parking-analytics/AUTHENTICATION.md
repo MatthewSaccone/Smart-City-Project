@@ -1,9 +1,6 @@
 # S4 authentication after the team's Authentik migration
 
-S4 uses the existing [shared verifier](../shared/auth.py) from main commit
-`0ed204a`. This refinement does not change shared authentication or issue tokens.
-The previously linked `docs/Authentik-Migration.md` is absent from that commit;
-this S4-owned note documents the behavior actually present in the code.
+This service uses the [shared Authentik verifier](../shared/auth.py). See the [central authentication setup](../../docs/Authentik-Migration.md) for provider configuration. The service-specific access rules below remain applicable.
 
 ## Access rules
 

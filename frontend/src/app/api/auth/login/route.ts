@@ -1,3 +1,4 @@
+// Start authorization-code flow with a cryptographically random state and S256 PKCE challenge.
 import { randomBytes, createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";

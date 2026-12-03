@@ -1,3 +1,4 @@
+"""Expose registration, discovery, lease expiry and lifecycle subscriptions over the registry repository interface."""
 
 from __future__ import annotations
 

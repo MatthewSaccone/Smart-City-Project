@@ -1,3 +1,5 @@
+"""Assemble parking routes, data ingestion, authorization, geocoding and registry lifecycle."""
+
 from shared.auth import configure_openapi, protect_service
 import logging
 import os
@@ -31,6 +33,7 @@ REGISTRY_URL = os.getenv("REGISTRY_URL")
 REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 
 
+# Create service-local resources once and close them when the process stops.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     registry_client = None

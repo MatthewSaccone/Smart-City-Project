@@ -1,3 +1,5 @@
+"""Initialize the station catalogue, token verifier, durable store and registry lifecycle; install API error handlers."""
+
 from shared.auth import configure_openapi, protect_service, JWTSettings, TokenVerifier
 import logging
 from pathlib import Path
@@ -30,6 +32,7 @@ REGISTRY_URL = os.getenv("REGISTRY_URL")
 REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 
 
+# A catalogue import initializes station data, but readiness must still reflect storage and identity availability.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.token_verifier = TokenVerifier(JWTSettings.from_env())

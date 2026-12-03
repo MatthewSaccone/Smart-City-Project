@@ -167,6 +167,6 @@ Changes to service interfaces should follow this process:
 
 - [API Standards](API-Standards.md) – Shared API conventions and response standards.
 - [S3 Construction & Incidents API Contract](contracts/S3-Construction-Incidents.md) – Detailed S3 endpoint and schema definitions.
-- [S3 Construction & Incidents Architecture](../architecture/S3-Construction-Incidents.md) – Internal service architecture.
+- [S3 Construction & Incidents Architecture](../architecture/services/S3-Construction-Incidents-Implementation.md) – Internal service architecture.
 - [S3 Construction & Incidents README](../../services/construction-incidents/README.md) – Local setup, configuration, and execution instructions.
 - [Testing and Validation](../Testing-and-Validation.md) – Project-level testing and validation approach.

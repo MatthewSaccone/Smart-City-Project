@@ -1,3 +1,4 @@
+// Require the application origin before clearing the current browser session.
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { clearTokens, frontendUrl, cookieOptions } from "@/lib/auth";

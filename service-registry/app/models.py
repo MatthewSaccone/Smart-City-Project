@@ -1,3 +1,4 @@
+"""Validate registry registration, instance health and discovery payloads, including sensitive metadata checks."""
 
 from datetime import datetime, timezone
 from enum import Enum

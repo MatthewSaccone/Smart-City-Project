@@ -1,5 +1,12 @@
 # S4 Parking Analytics — T039–T045
 
+## Current real-data mode
+
+Real-data mode adds nearby mapped and TomTom facilities, plus optional Strasbourg occupancy observations. Mapped facilities do not imply vacancy or rates. The Photon lookup engine is shared with S6, but models, cache instances and contracts remain service-owned. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 The [combined S4/S6 PR review](../../docs/reviews/s4-s6-pr-readiness.md) contains
 the latest-main sweep, current verification results and commands for the review worktree.
 

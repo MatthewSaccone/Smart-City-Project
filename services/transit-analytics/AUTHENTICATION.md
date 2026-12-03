@@ -1,10 +1,6 @@
 # S6 Authentik access
 
-S6 preserves the team's Authentik migration from main `0ed204a`. The older T008
-Markdown statement that reads are anonymous predates that migration; the current
-shared OpenAPI and executable [shared verifier](../shared/auth.py) require JWTs.
-The formerly linked `docs/Authentik-Migration.md` is missing from this main commit.
-This note describes the committed code without modifying shared identity setup.
+This service uses the [shared Authentik verifier](../shared/auth.py). See the [central authentication setup](../../docs/Authentik-Migration.md) for provider configuration. The service-specific access rules below remain applicable.
 
 - `GET /`, `/health`, `/ready` remain public.
 - All six original business operations and all five discovery additions require a

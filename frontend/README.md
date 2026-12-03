@@ -1,45 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Smart City frontend
 
-## Getting Started
+Next.js App Router application (TypeScript/React). It provides the dashboard, location selection, service search forms, readable results and Authentik-backed authentication. It is deployed through the root Compose project, not Vercel.
 
-First, run the development server:
+## Run and test
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+From the repository root (PowerShell):
+
+```powershell
+npm --prefix .\frontend ci
+npm --prefix .\frontend test
+npm --prefix .\frontend run build
+$Real = @('-f','docker-compose.yml','-f','docker-compose.real-data.yml')
+docker compose @Real up -d --build frontend
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. A standalone `npm run dev` is useful for UI development, but a host-only process on Docker Desktop may not reach private dynamically registered container endpoints. Full service requests should run with Compose networking. See [root setup](../README.md).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Path | Responsibility |
+|---|---|
+| `src/app/CityShell.tsx` | Shared navigation, location and session UI |
+| `src/app/ServiceRequestForm.tsx` | Service-specific request forms |
+| `src/app/ServiceResult.tsx` | Human-readable result rendering |
+| `src/app/api/` | Server-side auth, geocoding, registry discovery and proxy endpoints |
+| `src/lib/auth.ts`, `auth-flow.mjs` | OAuth PKCE, cookies, flow proxy guards |
+| `src/lib/discovery.mjs` | Healthy instance selection, safe retry and bearer forwarding |
+| `src/lib/simple-searches.mjs`, `service-results.mjs` | Search choices and presentation rules |
+| `tests/` | Node regression tests, including auth and discovery |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
-
-## Shared authentication
-
-See [Authentik setup and verification](../docs/Authentik-Migration.md) before calling protected routes. Existing dated test reports are not verification of the migrated deployment.
-
-## Discovery-based deployment
-
-Run the frontend through the root Docker Compose stack, which puts its server-side API layer on the same network as registered instance endpoints. `REGISTRY_API_URL` points to the registry entry point, not individual services. Set the Authentik client and callback configuration as described in [the final patch runbook](../docs/Final-Patch-Runbook.md). A host-only Next server generally cannot reach private container IPs on Docker Desktop. `node --test tests/discovery.test.mjs` tests selection, retry and bearer forwarding without browser dependencies.
+Server-side configuration includes `REGISTRY_API_URL`, `AUTHENTIK_PUBLIC_URL`, `AUTHENTIK_INTERNAL_URL`, `AUTHENTIK_CLIENT_ID`, `FRONTEND_PUBLIC_URL` and flow slugs. The root Compose configuration supplies these. Cloud custom authentication requires explicit opt-in and a single HTTPS origin; see [custom authentication](../docs/architecture/Custom-Authentication.md). Do not expose provider secrets or tokens to client-side code. The result presenter must not infer prices, freshness or availability from missing data.

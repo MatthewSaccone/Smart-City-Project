@@ -1,3 +1,5 @@
+"""Expose community incident CRUD, lifecycle probes and external-source endpoints; enforce write authorization."""
+
 from shared.auth import configure_openapi, protect_service
 
 import logging
@@ -58,6 +60,7 @@ REGISTRY_URL = os.getenv("REGISTRY_URL")
 REGISTRY_API_KEY = os.getenv("REGISTRY_API_KEY")
 
 
+# Initialize the service-owned database and verifier before advertising the instance.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     registry_client = None
@@ -229,6 +232,7 @@ def get_incident(incident_id: UUID):
 
 
 
+# The authenticated principal supplies ownership; never accept an owner from the client.
 @app.post(
     "/v1/incidents",
     response_model=IncidentReportResponse,
@@ -281,6 +285,7 @@ def update_incident(
     )
 
 
+# Withdrawal retains the audit history rather than deleting the incident record.
 @app.delete(
     "/v1/incidents/{incident_id}",
     status_code=204,

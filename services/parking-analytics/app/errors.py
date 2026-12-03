@@ -1,56 +1,32 @@
 """Parking-local implementation of the adopted common error/request-ID contract."""
 
 import logging
-import re
-import uuid
 
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models import utc_now
+from shared.http_errors import CODES, RedactProviderQueries, correlation_id, error_response
 
 
 logger = logging.getLogger("parking")
-CODES = {400: "BAD_REQUEST", 401: "AUTHENTICATION_REQUIRED", 403: "FORBIDDEN",
-         404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 409: "RESOURCE_CONFLICT", 422: "VALIDATION_FAILED",
-         429: "RATE_LIMITED", 500: "INTERNAL_ERROR", 502: "UPSTREAM_FAILURE",
-         503: "SERVICE_UNAVAILABLE", 504: "UPSTREAM_TIMEOUT"}
 
 
-def error_response(request, status, message, details=None, headers=None):
-    request_id = request.state.request_id
-    return JSONResponse(status_code=status, content={"error": {
-        "code": CODES.get(status, "BAD_REQUEST"), "message": message,
-        "request_id": request_id, "details": details or [],
-        "retryable": status in {429, 502, 503, 504}, "source": "service",
-    }}, headers={**(headers or {}), "X-Request-ID": request_id})
+class RedactLocationQueries(RedactProviderQueries):
+    """Keep this service’s submitted location queries out of access logs."""
 
-
-class RedactLocationQueries(logging.Filter):
-    """Do not put submitted addresses in HTTPX or uvicorn access logs."""
-
-    def filter(self, record):
-        if isinstance(record.args, tuple):
-            args = list(record.args)
-            index = 1 if record.name == "httpx" else 2
-            if len(args) > index:
-                path = str(args[index])
-                if "?" in path and (record.name == "httpx" or path.startswith("/v1/parking/locations?")):
-                    args[index] = path.split("?", 1)[0] + "?<query-redacted>"
-                    record.args = tuple(args)
-        return True
+    access_path_prefix = "/v1/parking/locations?"
 
 
 def install_errors(app):
+    """Install the service-specific middleware and validation responses."""
     logging.getLogger("httpx").addFilter(RedactLocationQueries())
     logging.getLogger("uvicorn.access").addFilter(RedactLocationQueries())
     @app.middleware("http")
     async def correlate(request: Request, call_next):
         incoming = request.headers.get("X-Request-ID", "")
-        request.state.request_id = (incoming if re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", incoming)
-                                    else uuid.uuid4().hex)
+        request.state.request_id = correlation_id(incoming)
         request.state.received_at = utc_now()
         try:
             if (request.method == "GET" and request.url.path.startswith("/v1/parking/")

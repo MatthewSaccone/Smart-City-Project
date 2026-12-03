@@ -1,5 +1,12 @@
 # S6 Public Transit Analytics — T054–T062
 
+## Current real-data mode
+
+Real-data mode supports Transitland nearby stops and published arrivals, with imported TTC timetable support. Published schedules are not live vehicle tracking. The Photon lookup engine is shared with S4 but each service owns its response models and cache. See [data setup](../../docs/REAL-DATA-SETUP.md).
+
+For whole-platform startup, see the [root README](../../README.md). The detailed task-era material below is retained for service development and coursework traceability.
+
+
 The [combined S4/S6 PR review](../../docs/reviews/s4-s6-pr-readiness.md) contains
 the latest-main sweep, current verification results and commands for the review worktree.
 

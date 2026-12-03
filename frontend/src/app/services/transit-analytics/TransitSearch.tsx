@@ -1,3 +1,4 @@
+// Support stop discovery and selected-stop arrival queries.
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";

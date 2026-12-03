@@ -1,3 +1,5 @@
+"""Configure S1 ingestion, analytics, persistence, authentication and registry lifecycle."""
+
 from shared.auth import configure_openapi, protect_service
 
 import logging

@@ -1,3 +1,5 @@
+"""Aggregate OpenAPI documents from discovered healthy services and proxy Swagger requests to selected instances."""
+
 from __future__ import annotations
 
 import asyncio
@@ -48,6 +50,7 @@ app = FastAPI(
 )
 
 
+# Rewrite references before merging schemas so service-local component names cannot collide.
 def rewrite_refs(value: Any, service_key: str) -> Any:
     """Namespace component references recursively."""
     if isinstance(value, dict):
@@ -76,6 +79,7 @@ def rewrite_refs(value: Any, service_key: str) -> Any:
     return value
 
 
+# Use service-specific names for reusable OpenAPI components.
 def namespace_components(spec: dict, service_key: str) -> dict:
     components = spec.get("components", {})
     namespaced_components = {}
@@ -111,6 +115,7 @@ def namespace_security(operation: dict, service_key: str) -> None:
 
 _cursors = defaultdict(int)
 
+# Resolve healthy instances from the registry at request time rather than relying on fixed service addresses.
 async def discover(client, service):
     registry = os.getenv("REGISTRY_API_URL", "http://service-registry:8080").rstrip("/")
     response = await client.get(f"{registry}/v1/services/{service['id']}", timeout=3)
@@ -150,6 +155,7 @@ async def fetch_spec(
     return response.json()
 
 
+# Aggregate only the operations whose service specifications are available.
 async def build_unified_spec() -> dict:
     timeout = httpx.Timeout(10.0)
 
@@ -258,6 +264,7 @@ async def oauth_redirect():
     return get_swagger_ui_oauth2_redirect_html()
 
 
+# Route the incoming operation through discovery; keep request authorization separate from discovery.
 @app.api_route(
     "/{service_key}/{path:path}",
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
