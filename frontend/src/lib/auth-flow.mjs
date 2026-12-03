@@ -1,12 +1,17 @@
-// Only the local same-host deployment can share Authentik's host-scoped session cookies.
+// The local deployment shares a loopback hostname. Cloud embedding requires explicit opt-in and a single trusted HTTPS origin.
 export function flowConfig(mode, publicUrl, frontendUrl, env = process.env) {
   const provider = new URL(publicUrl), app = new URL(frontendUrl);
   const slug = mode === 'login' ? (env.AUTHENTIK_LOGIN_FLOW || 'default-authentication-flow')
     : mode === 'signup' ? (env.AUTHENTIK_ENROLLMENT_FLOW || 'default-enrollment-flow') : null;
   if (!slug || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(slug)) return null;
-  const supported = provider.hostname === app.hostname && provider.protocol === app.protocol &&
+  const local = provider.hostname === app.hostname && provider.protocol === app.protocol &&
     ['localhost', '127.0.0.1', '[::1]'].includes(provider.hostname) && ['http:', 'https:'].includes(provider.protocol) &&
     provider.pathname === '/' && app.pathname === '/';
+  const cleanOrigin = u => u.protocol === 'https:' && u.pathname === '/' && !u.username && !u.password && !u.search && !u.hash;
+  let sameInternal = false;
+  try { const upstream = new URL(env.AUTHENTIK_INTERNAL_URL || publicUrl); sameInternal = cleanOrigin(upstream) && upstream.origin === provider.origin; } catch {}
+  const cloud = env.AUTHENTIK_EMBEDDED_HTTPS === '1' && cleanOrigin(provider) && cleanOrigin(app) && provider.origin === app.origin && sameInternal;
+  const supported = local || cloud;
   return { supported, path: `/api/v3/flows/executor/${slug}/`, fallback: mode === 'login' ? '/api/auth/login' : new URL(`/if/flow/${slug}/`, provider).href };
 }
 const cookieNames = new Set(['authentik_session', 'authentik_csrf', 'authentik_device']);
@@ -18,6 +23,17 @@ export function csrfCookie(header = '') {
 }
 export function allowedSetCookie(value) {
   return cookieNames.has(value.split('=', 1)[0]);
+}
+// The app and identity provider share a trusted origin in cloud mode. Keep
+// the executor cookies host-only and Secure; never broaden the cookie domain.
+export function providerSetCookie(value, cloud = false) {
+  if (!allowedSetCookie(value)) return null;
+  if (!cloud) return value;
+  const [pair, ...attributes] = value.split(';');
+  const name = pair.split('=', 1)[0];
+  const kept = attributes.map(a => a.trim()).filter(a => !/^(domain|path|secure)(?:=|$)/i.test(a));
+  if (name === 'authentik_session' && !kept.some(a => /^httponly$/i.test(a))) kept.push('HttpOnly');
+  return [pair, ...kept, 'Path=/', 'Secure'].join('; ');
 }
 export function allowedRequest(request, frontendUrl) {
   const origin = request.headers.get('origin');

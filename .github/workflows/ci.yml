@@ -1,31 +1,151 @@
-name: Repository checks
+name: Smart City CI/CD
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  backend-smoke-check:
+  backend:
+    name: Backend (${{ matrix.component }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [services/live-traffic, services/traffic-predictor, services/construction-incidents, services/parking-analytics, services/weather-analytics, services/transit-analytics, services/gasoline-analytics, services/shared, api-docs]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: python -m compileall services service-registry
-
-  gasoline-business-and-security:
+          python-version: '3.12'
+      - name: Install isolated test dependencies
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          python -m pip install 'pytest>=8,<9'
+          if [ "$COMPONENT" = services/shared ]; then
+            python -m pip install -r services/gasoline-analytics/requirements.txt 'psycopg[binary]>=3.2,<4'
+          else
+            python -m pip install -r "$COMPONENT/requirements.txt"
+          fi
+      - name: Test component
+        working-directory: ${{ matrix.component }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}/services:${{ github.workspace }}
+        run: python -m pytest -q -ra tests
+  registry:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: registry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d registry_test"
+          --health-interval 5s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: pip install -r services/gasoline-analytics/requirements.txt pytest
-      - run: python -m pytest -q tests
-        working-directory: services/gasoline-analytics
+          python-version: '3.12'
+      - run: python -m pip install -r service-registry/requirements.txt
+      - run: python -m pytest -q -ra tests
+        working-directory: service-registry
         env:
-          PYTHONPATH: ${{ github.workspace }}/services
-      - run: python -m pytest -q tests
-        working-directory: services/shared
+          TEST_REGISTRY_DATABASE_URL: postgresql://ci:ci-only-password@127.0.0.1:5432/registry_test
+      - run: python -m pytest -q -ra scripts/scaling/tests
+      - run: python -m compileall -q services service-registry api-docs
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: node --test tests/*.test.mjs
+      - run: npm run build
         env:
-          PYTHONPATH: ${{ github.workspace }}/services
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: npx --no-install tsc --noEmit
+  deploy:
+    name: Deploy to Toronto VM
+    needs: [backend, registry, frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    environment: production
+    concurrency:
+      group: smart-city-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: smart-city-demo-515718
+      ZONE: northamerica-northeast2-a
+      VM: smart-city-vm
+      REMOTE_USER: Matth
+      GCE_INSTANCE_ID: ${{ vars.GCE_INSTANCE_ID }}
+      GCE_SSH_HOST_KEY: ${{ vars.GCE_SSH_HOST_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package tested commit (no local secrets)
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -E '(^|/)(\.env($|\.)|gha-creds-.*\.json$|.*\.dump$|.*\.pem$|.*\.key$)' | grep -vE '(^|/)\.env\.example$' ; then
+            echo 'Refusing to package potentially sensitive tracked files.' >&2
+            exit 1
+          fi
+          git archive --format=tar.gz --output="$RUNNER_TEMP/release.tar.gz" "$GITHUB_SHA"
+          sha256sum "$RUNNER_TEMP/release.tar.gz" | cut -d' ' -f1 > "$RUNNER_TEMP/release.sha256"
+          bash -n scripts/deployment/deploy-vm.sh
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: smart-city-demo-515718
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Upload and deploy over IAP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit exists; skipping this stale deployment."
+            exit 0
+          fi
+          [[ "$GCE_INSTANCE_ID" =~ ^[0-9]+$ ]]
+          [[ "$GCE_SSH_HOST_KEY" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]]
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf 'compute.%s %s\n' "$GCE_INSTANCE_ID" "$GCE_SSH_HOST_KEY" > ~/.ssh/google_compute_known_hosts
+          chmod 600 ~/.ssh/google_compute_known_hosts
+          dest="$REMOTE_USER@$VM"
+          remote="/home/$REMOTE_USER/scms-deploy/ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          flags=(--project="$PROJECT" --zone="$ZONE" --tunnel-through-iap --ssh-key-expire-after=15m --strict-host-key-checking=yes --quiet)
+          gcloud compute ssh "$dest" "${flags[@]}" --command="umask 077; mkdir -p '$remote'"
+          gcloud compute scp "$RUNNER_TEMP/release.tar.gz" "$RUNNER_TEMP/release.sha256" scripts/deployment/deploy-vm.sh "$dest:$remote/" "${flags[@]}"
+          gcloud compute ssh "$dest" "${flags[@]}" --command="bash '$remote/deploy-vm.sh' '$remote/release.tar.gz' '$remote/release.sha256' '$GITHUB_SHA'"

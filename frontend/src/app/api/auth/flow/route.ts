@@ -1,11 +1,12 @@
 import { issuerBase, frontendUrl } from '@/lib/auth';
-import { flowConfig, selectCookies, csrfCookie, allowedSetCookie, allowedRequest, safeFlowRedirect, validPayload } from '@/lib/auth-flow.mjs';
+import { flowConfig, selectCookies, csrfCookie, providerSetCookie, allowedRequest, safeFlowRedirect, validPayload } from '@/lib/auth-flow.mjs';
 
 const internal = process.env.AUTHENTIK_INTERNAL_URL || issuerBase;
 function reply(data: unknown, status = 200, upstream?: Response) {
   const headers = new Headers({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json' });
   for (const cookie of upstream?.headers.getSetCookie() || []) {
-    if (allowedSetCookie(cookie)) headers.append('Set-Cookie', cookie);
+    const safeCookie = providerSetCookie(cookie, process.env.AUTHENTIK_EMBEDDED_HTTPS === '1' && frontendUrl.startsWith('https:'));
+    if (safeCookie) headers.append('Set-Cookie', safeCookie);
   }
   return new Response(JSON.stringify(data), { status, headers });
 }
