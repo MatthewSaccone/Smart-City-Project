@@ -1,0 +1,214 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "smart-city-shared-demo",
+    "namespace": "smart-city",
+    "labels": {
+      "app": "smart-city-shared-demo"
+    }
+  },
+  "spec": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 1,
+    "revisionHistoryLimit": 10,
+    "selector": {
+      "matchLabels": {
+        "app": "smart-city-shared-demo"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "smart-city-shared-demo"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "YARN_VERSION",
+                "value": "1.22.22"
+              },
+              {
+                "name": "NEXT_TELEMETRY_DISABLED",
+                "value": "1"
+              },
+              {
+                "name": "AUTHENTIK_CLIENT_ID",
+                "value": "smart-city-api"
+              },
+              {
+                "name": "WEATHER_API_URL",
+                "value": "http://weather-analytics:8080"
+              },
+              {
+                "name": "PARKING_API_URL",
+                "value": "http://parking-analytics:8080"
+              },
+              {
+                "name": "NODE_VERSION",
+                "value": "22.23.5"
+              },
+              {
+                "name": "NODE_ENV",
+                "value": "production"
+              },
+              {
+                "name": "FRONTEND_PUBLIC_URL",
+                "value": "https://cornflake-capably-wavy.ngrok-free.dev"
+              },
+              {
+                "name": "HOSTNAME",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "PORT",
+                "value": "18081"
+              },
+              {
+                "name": "REGISTRY_API_URL",
+                "value": "http://service-registry:8080"
+              },
+              {
+                "name": "PATH",
+                "value": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              },
+              {
+                "name": "AUTHENTIK_INTERNAL_URL",
+                "value": "http://authentik-server:9000"
+              },
+              {
+                "name": "LIVE_TRAFFIC_API_URL",
+                "value": "http://live-traffic:8080"
+              },
+              {
+                "name": "TRAFFIC_PREDICTOR_API_URL",
+                "value": "http://traffic-predictor:8080"
+              },
+              {
+                "name": "INCIDENTS_API_URL",
+                "value": "http://construction-incidents:8080"
+              },
+              {
+                "name": "AUTHENTIK_PUBLIC_URL",
+                "value": "https://cornflake-capably-wavy.ngrok-free.dev"
+              }
+            ],
+            "image": "us-central1-docker.pkg.dev/smart-city-demo-515718/smart-city-images/frontend@sha256:9f108ec866f5fbc473261ed373b3b036d733dfd3385f832e0c420b10a6db9f7e",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "node",
+                  "-e",
+                  "\nconst http = require(\"http\");\nconst req = http.get(\"http://127.0.0.1:18081/\", res => {\n  res.resume();\n  process.exit(res.statusCode < 500 ? 0 : 1);\n});\nreq.setTimeout(4000, () => {\n  req.destroy();\n  process.exit(1);\n});\nreq.on(\"error\", () => process.exit(1));\n"
+                ]
+              },
+              "failureThreshold": 5,
+              "periodSeconds": 30,
+              "successThreshold": 1,
+              "timeoutSeconds": 6
+            },
+            "name": "frontend",
+            "resources": {
+              "limits": {
+                "cpu": "500m",
+                "memory": "768Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              }
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "node",
+                  "-e",
+                  "\nconst http = require(\"http\");\nconst req = http.get(\"http://127.0.0.1:18081/\", res => {\n  res.resume();\n  process.exit(res.statusCode < 500 ? 0 : 1);\n});\nreq.setTimeout(4000, () => {\n  req.destroy();\n  process.exit(1);\n});\nreq.on(\"error\", () => process.exit(1));\n"
+                ]
+              },
+              "failureThreshold": 30,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 6
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/app/.next/server/chunks/_0ijccsicztc4a._.js",
+                "name": "config",
+                "readOnly": true,
+                "subPath": "logout-patched.js"
+              }
+            ]
+          },
+          {
+            "image": "nginx:stable-alpine",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "proxy",
+            "ports": [
+              {
+                "containerPort": 18080,
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/",
+                "port": 18080,
+                "scheme": "HTTP"
+              },
+              "initialDelaySeconds": 5,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "timeoutSeconds": 1
+            },
+            "resources": {
+              "limits": {
+                "cpu": "100m",
+                "memory": "64Mi"
+              },
+              "requests": {
+                "cpu": "10m",
+                "memory": "32Mi"
+              }
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/etc/nginx/conf.d/default.conf",
+                "name": "config",
+                "readOnly": true,
+                "subPath": "default.conf"
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {},
+        "terminationGracePeriodSeconds": 30,
+        "volumes": [
+          {
+            "configMap": {
+              "defaultMode": 420,
+              "name": "smart-city-shared-demo"
+            },
+            "name": "config"
+          }
+        ]
+      }
+    }
+  }
+}
